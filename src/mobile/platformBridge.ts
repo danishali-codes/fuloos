@@ -217,6 +217,30 @@ const DEMO_SAMPLE_SMS: RawNativeSms[] = [
     body: "Your OTP for ADCB online payment is 482910. Do not share it with anyone.",
   },
   {
+    id: "demo-5b",
+    sender: "ADCB",
+    timestampMs: Date.now() - 1000 * 60 * 60 * 24 * 4.5,
+    body: "Exclusive offer! Enjoy 20% cashback on dining this weekend with your ADCB Card. Apply now at adcb.example/promo.",
+  },
+  {
+    id: "demo-5c",
+    sender: "ADCB",
+    timestampMs: Date.now() - 1000 * 60 * 60 * 24 * 4.2,
+    body: "Your ADCB Card XX4512 transaction of AED 195.00 at SAMPLE ELECTRONICS was declined due to incorrect PIN.",
+  },
+  {
+    id: "demo-5d",
+    sender: "ADCB",
+    timestampMs: Date.now() - 1000 * 60 * 60 * 24 * 3.8,
+    body: "Your ADCB Card XX4512 monthly summary is ready. Avl Bal is AED 4,064.50.",
+  },
+  {
+    id: "demo-5e",
+    sender: "ADCB",
+    timestampMs: Date.now() - 1000 * 60 * 60 * 24 * 3.5,
+    body: "AED 85.00 spent on your ADCB Card XX4512 at SAMPLE REWARDS CAFE, DUBAI-AE on 12/11/2026. Ref OTP-9921. Avl Bal is AED 4,064.50.",
+  },
+  {
     id: "demo-6",
     sender: "Liv",
     timestampMs: Date.now() - 1000 * 60 * 60 * 24 * 4,

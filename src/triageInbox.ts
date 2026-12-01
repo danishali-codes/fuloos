@@ -2,6 +2,8 @@
    for the resumable Phone -> Desktop SMS Import Inbox (Stage 1). */
 import {
   alertToImportTransaction,
+  isLikelyTransferAlert,
+  isLikelyTransferText,
   matchAccountHint,
   pendingCapturedAlerts,
 } from "./captureAlerts.ts";
@@ -9,6 +11,7 @@ import type { ImportTransaction } from "./csv.ts";
 import {
   accountCurrency,
   type CapturedAlert,
+  type Kind,
   type Ledger,
   type Transaction,
 } from "./domain.ts";
@@ -28,6 +31,7 @@ export interface StagedMerchantGroup {
   label: string;
   count: number;
   type: "expense" | "income" | "mixed";
+  likelyTransfer: boolean;
   totalMinor: number;
   primaryCurrency: string;
   currencies: string[];
@@ -45,6 +49,7 @@ export interface UncategorisedMerchantGroup {
   label: string;
   count: number;
   type: "expense" | "income" | "mixed";
+  likelyTransfer: boolean;
   totalMinor: number;
   primaryCurrency: string;
   oldestDate: string;
@@ -216,12 +221,14 @@ export function groupStagedAlertsByMerchant(
       decidedBy = "income";
     }
 
+    const likelyTransfer = alerts.some((a) => isLikelyTransferAlert(a));
     const currList = [...currencies];
     groups.push({
       key,
       label,
       count: alerts.length,
       type,
+      likelyTransfer,
       totalMinor,
       primaryCurrency: currList[0] ?? "AED",
       currencies: currList,
@@ -229,7 +236,7 @@ export function groupStagedAlertsByMerchant(
       newestDate,
       accountIds: [...accountIds],
       suggestedCategoryId,
-      confidence,
+      confidence: likelyTransfer ? Math.min(confidence, 0.7) : confidence,
       decidedBy,
       alerts,
     });
@@ -310,11 +317,16 @@ export function groupUncategorisedTransactionsByMerchant(
       }
     }
 
+    const likelyTransfer = txs.some((t) =>
+      isLikelyTransferText(`${t.payee || ""} ${t.notes || ""}`),
+    );
+
     groups.push({
       key,
       label,
       count: txs.length,
       type,
+      likelyTransfer,
       totalMinor,
       primaryCurrency: [...currencies][0] ?? "AED",
       oldestDate,
@@ -338,8 +350,9 @@ export function findHighConfidenceStagedGroups(
 ): StagedMerchantGroup[] {
   return groups.filter(
     (g) =>
-      g.type === "income" ||
-      (Boolean(g.suggestedCategoryId) && g.confidence >= threshold),
+      !g.likelyTransfer &&
+      (g.type === "income" ||
+        (Boolean(g.suggestedCategoryId) && g.confidence >= threshold)),
   );
 }
 
@@ -350,11 +363,31 @@ export function buildImportTransactionsForStagedGroup(
   options: {
     categoryId: string | null;
     accountId?: string;
+    typeOverride?: Kind;
+    fromAccountId?: string;
+    toAccountId?: string | null;
     payeeOverride?: string;
   },
   suggest?: TriageSuggestFn,
 ): ImportTransaction[] {
   return group.alerts.map((alert) => {
+    const effectiveType: Kind =
+      options.typeOverride ??
+      (alert.parsed_type === "income" ? "income" : "expense");
+    if (effectiveType === "transfer") {
+      return alertToImportTransaction(
+        alert,
+        ledger,
+        {
+          type: "transfer",
+          account_id: options.fromAccountId || options.accountId,
+          to_account_id: options.toAccountId,
+          category_id: null,
+          payee: options.payeeOverride ?? (alert.parsed_payee || group.label),
+        },
+        suggest,
+      );
+    }
     const resolvedAccountId =
       options.accountId ||
       alert.account_id ||
@@ -365,9 +398,9 @@ export function buildImportTransactionsForStagedGroup(
       alert,
       ledger,
       {
+        type: effectiveType,
         account_id: resolvedAccountId,
-        category_id:
-          alert.parsed_type === "income" ? null : options.categoryId,
+        category_id: effectiveType === "income" ? null : options.categoryId,
         payee: options.payeeOverride ?? (alert.parsed_payee || group.label),
       },
       suggest,

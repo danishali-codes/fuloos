@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeftRight,
   Check,
   CheckCheck,
   ChevronDown,
@@ -19,6 +20,10 @@ import {
   Unlock,
   Upload,
 } from "lucide-react";
+import {
+  suggestTransferAccountsForAlert,
+  suggestTransferAccountsForTransaction,
+} from "./captureAlerts";
 import type { ImportTransaction } from "./csv";
 import {
   accountCurrency,
@@ -26,6 +31,7 @@ import {
   money,
   type CapturedAlert,
   type EncryptedSmsClusterRecord,
+  type Kind,
   type Ledger,
   type Transaction,
   type TransactionRule,
@@ -73,6 +79,7 @@ export function TriageInboxPage({
   onDismissStagedAlerts,
   onImportAllStagedUncategorised,
   onCategoriseLedgerGroup,
+  onConvertLedgerGroupToTransfer,
   onSaveRule,
   onTeachSms,
   onDismissUnparsedItems,
@@ -100,6 +107,11 @@ export function TriageInboxPage({
     txIds: string[],
     categoryId: string,
   ) => Promise<void>;
+  onConvertLedgerGroupToTransfer?: (
+    txIds: string[],
+    fromAccountId: string,
+    toAccountId: string,
+  ) => Promise<void>;
   onSaveRule?: (rule: Omit<TransactionRule, "id">) => Promise<void>;
   onTeachSms?: (
     target: TeachSmsTarget,
@@ -119,6 +131,10 @@ export function TriageInboxPage({
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [categoryOverrides, setCategoryOverrides] = useState<
     Record<string, string>
+  >({});
+  const [typeOverrides, setTypeOverrides] = useState<Record<string, Kind>>({});
+  const [transferOverrides, setTransferOverrides] = useState<
+    Record<string, { fromAccountId?: string; toAccountId?: string }>
   >({});
   const [saveRuleFlags, setSaveRuleFlags] = useState<Record<string, boolean>>(
     {},
@@ -311,11 +327,76 @@ export function TriageInboxPage({
     });
   }
 
+  function effectiveStagedType(group: StagedMerchantGroup): Kind {
+    const override = typeOverrides[group.key];
+    if (override) return override;
+    if (group.likelyTransfer && ledger.accounts.length >= 2) return "transfer";
+    return group.type === "income" ? "income" : "expense";
+  }
+
+  function resolvedTransferAccountsForStaged(group: StagedMerchantGroup): {
+    fromAccountId: string;
+    toAccountId: string;
+  } {
+    const sample = group.alerts[0];
+    const defaults = sample
+      ? suggestTransferAccountsForAlert(sample, ledger)
+      : {
+          fromAccountId: ledger.accounts[0]?.id ?? "",
+          toAccountId: ledger.accounts[1]?.id ?? "",
+        };
+    const override = transferOverrides[group.key];
+    return {
+      fromAccountId: override?.fromAccountId ?? defaults.fromAccountId,
+      toAccountId: override?.toAccountId ?? defaults.toAccountId,
+    };
+  }
+
+  function effectiveUncatType(group: UncategorisedMerchantGroup): Kind {
+    const uKey = `uncat:${group.key}`;
+    const override = typeOverrides[uKey];
+    if (override) return override;
+    if (group.likelyTransfer && ledger.accounts.length >= 2) return "transfer";
+    return group.type === "income" ? "income" : "expense";
+  }
+
+  function resolvedTransferAccountsForUncat(
+    group: UncategorisedMerchantGroup,
+  ): { fromAccountId: string; toAccountId: string } {
+    const sample = group.transactions[0];
+    const defaults = sample
+      ? suggestTransferAccountsForTransaction(sample, ledger)
+      : {
+          fromAccountId: ledger.accounts[0]?.id ?? "",
+          toAccountId: ledger.accounts[1]?.id ?? "",
+        };
+    const override = transferOverrides[`uncat:${group.key}`];
+    return {
+      fromAccountId: override?.fromAccountId ?? defaults.fromAccountId,
+      toAccountId: override?.toAccountId ?? defaults.toAccountId,
+    };
+  }
+
   async function handleApproveGroup(group: StagedMerchantGroup) {
+    const effectiveType = effectiveStagedType(group);
     const chosenCategory =
-      group.type === "income"
-        ? null
-        : (categoryOverrides[group.key] ?? group.suggestedCategoryId ?? null);
+      effectiveType === "expense"
+        ? (categoryOverrides[group.key] ?? group.suggestedCategoryId ?? null)
+        : null;
+    const transferPair =
+      effectiveType === "transfer"
+        ? resolvedTransferAccountsForStaged(group)
+        : null;
+
+    if (
+      transferPair &&
+      (!transferPair.fromAccountId ||
+        !transferPair.toAccountId ||
+        transferPair.fromAccountId === transferPair.toAccountId)
+    ) {
+      setErrorMsg("Choose two different accounts for a transfer.");
+      return;
+    }
 
     setWorkingKey(group.key);
     setErrorMsg("");
@@ -324,12 +405,21 @@ export function TriageInboxPage({
       const txs = buildImportTransactionsForStagedGroup(
         group,
         ledger,
-        { categoryId: chosenCategory },
+        {
+          categoryId: chosenCategory,
+          typeOverride: effectiveType,
+          ...(transferPair
+            ? {
+                fromAccountId: transferPair.fromAccountId,
+                toAccountId: transferPair.toAccountId,
+              }
+            : {}),
+        },
         suggest,
       );
       await onApproveStagedGroup(group.alerts, txs);
 
-      if (chosenCategory) {
+      if (effectiveType === "expense" && chosenCategory) {
         recordLearningForMerchant(
           group.label,
           Math.round(group.totalMinor / Math.max(1, group.count)),
@@ -341,7 +431,9 @@ export function TriageInboxPage({
         }
       }
       setStatusMsg(
-        `Approved ${group.count} ${group.count === 1 ? "transaction" : "transactions"} for ${group.label}.`,
+        effectiveType === "transfer"
+          ? `Recorded ${group.count} ${group.count === 1 ? "transfer" : "transfers"} for ${group.label}.`
+          : `Approved ${group.count} ${group.count === 1 ? "transaction" : "transactions"} for ${group.label}.`,
       );
     } catch (e) {
       setErrorMsg(errorMessage(e));
@@ -359,14 +451,28 @@ export function TriageInboxPage({
       const allAlerts: CapturedAlert[] = [];
       const allTxs: ImportTransaction[] = [];
       for (const g of highConfGroups) {
+        const effectiveType = effectiveStagedType(g);
         const catId =
-          g.type === "income"
-            ? null
-            : (categoryOverrides[g.key] ?? g.suggestedCategoryId ?? null);
+          effectiveType === "expense"
+            ? (categoryOverrides[g.key] ?? g.suggestedCategoryId ?? null)
+            : null;
+        const transferPair =
+          effectiveType === "transfer"
+            ? resolvedTransferAccountsForStaged(g)
+            : null;
         const txs = buildImportTransactionsForStagedGroup(
           g,
           ledger,
-          { categoryId: catId },
+          {
+            categoryId: catId,
+            typeOverride: effectiveType,
+            ...(transferPair
+              ? {
+                  fromAccountId: transferPair.fromAccountId,
+                  toAccountId: transferPair.toAccountId,
+                }
+              : {}),
+          },
           suggest,
         );
         allAlerts.push(...g.alerts);
@@ -429,13 +535,45 @@ export function TriageInboxPage({
   }
 
   async function handleCategoriseUncatGroup(group: UncategorisedMerchantGroup) {
+    const uKey = `uncat:${group.key}`;
+    const effectiveType = effectiveUncatType(group);
+    if (effectiveType === "transfer" && onConvertLedgerGroupToTransfer) {
+      const pair = resolvedTransferAccountsForUncat(group);
+      if (
+        !pair.fromAccountId ||
+        !pair.toAccountId ||
+        pair.fromAccountId === pair.toAccountId
+      ) {
+        setErrorMsg("Choose two different accounts for a transfer.");
+        return;
+      }
+      setWorkingKey(uKey);
+      setErrorMsg("");
+      setStatusMsg("");
+      try {
+        await onConvertLedgerGroupToTransfer(
+          group.transactions.map((t) => t.id),
+          pair.fromAccountId,
+          pair.toAccountId,
+        );
+        setStatusMsg(
+          `Converted ${group.count} ${group.count === 1 ? "transaction" : "transactions"} for ${group.label} to transfer.`,
+        );
+      } catch (e) {
+        setErrorMsg(errorMessage(e));
+      } finally {
+        setWorkingKey(null);
+      }
+      return;
+    }
+
     const chosenCategory =
-      categoryOverrides[`uncat:${group.key}`] ?? group.suggestedCategoryId;
+      categoryOverrides[uKey] ?? group.suggestedCategoryId;
     if (!chosenCategory) {
       setErrorMsg(`Pick a category for ${group.label} first.`);
       return;
     }
-    setWorkingKey(`uncat:${group.key}`);
+    setWorkingKey(uKey);
     setErrorMsg("");
     setStatusMsg("");
     try {
@@ -449,7 +587,7 @@ export function TriageInboxPage({
         chosenCategory,
         group.suggestedCategoryId,
       );
-      if (saveRuleFlags[`uncat:${group.key}`]) {
+      if (saveRuleFlags[uKey]) {
         await maybeSaveRule(group.label, chosenCategory);
       }
       setStatusMsg(
@@ -939,10 +1077,20 @@ export function TriageInboxPage({
                   {filteredStagedGroups.map((group, idx) => {
                     const isExpanded = expandedKeys.has(group.key);
                     const isFocused = idx === focusedIndex;
+                    const effectiveType = effectiveStagedType(group);
                     const chosenCat =
                       categoryOverrides[group.key] ??
                       group.suggestedCategoryId ??
                       "";
+                    const transferPair =
+                      effectiveType === "transfer"
+                        ? resolvedTransferAccountsForStaged(group)
+                        : null;
+                    const transferInvalid =
+                      effectiveType === "transfer" &&
+                      (!transferPair?.fromAccountId ||
+                        !transferPair?.toAccountId ||
+                        transferPair.fromAccountId === transferPair.toAccountId);
                     const accNames = group.accountIds
                       .map((id) => accountById.get(id)?.name)
                       .filter(Boolean)
@@ -1012,7 +1160,25 @@ export function TriageInboxPage({
                               {group.count}{" "}
                               {group.count === 1 ? uiText("txn") : uiText("txns")}
                             </span>
-                            {confPct >= 85 && (
+                            {group.likelyTransfer && (
+                              <span
+                                style={{
+                                  fontSize: "0.72rem",
+                                  fontWeight: 600,
+                                  padding: "2px 8px",
+                                  borderRadius: "999px",
+                                  background: "rgba(37, 99, 235, 0.12)",
+                                  color: "#1d4ed8",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                }}
+                              >
+                                <ArrowLeftRight size={11} />
+                                {uiText("Card payment / transfer")}
+                              </span>
+                            )}
+                            {effectiveType !== "transfer" && confPct >= 85 && (
                               <span
                                 style={{
                                   fontSize: "0.72rem",
@@ -1049,12 +1215,14 @@ export function TriageInboxPage({
                               style={{
                                 fontFamily: "var(--font-mono, ui-monospace, monospace)",
                                 color:
-                                  group.type === "income"
+                                  effectiveType === "income"
                                     ? "#047857"
-                                    : "var(--text)",
+                                    : effectiveType === "transfer"
+                                      ? "#1d4ed8"
+                                      : "var(--text)",
                               }}
                             >
-                              {group.type === "income" ? "+" : ""}
+                              {effectiveType === "income" ? "+" : ""}
                               {concealed(group.totalMinor, group.primaryCurrency)}
                             </strong>
                           </div>
@@ -1074,11 +1242,92 @@ export function TriageInboxPage({
                             style={{
                               display: "flex",
                               flexWrap: "wrap",
-                              gap: "10px",
+                              gap: "8px",
                               alignItems: "center",
                             }}
                           >
-                            {group.type !== "income" ? (
+                            <select
+                              value={effectiveType}
+                              disabled={isBusy}
+                              aria-label={`${uiText("Type for")} ${group.label}`}
+                              onChange={(e) =>
+                                setTypeOverrides((prev) => ({
+                                  ...prev,
+                                  [group.key]: e.target.value as Kind,
+                                }))
+                              }
+                              style={{ width: "auto", minWidth: "118px" }}
+                            >
+                              <option value="expense">{uiText("Expense")}</option>
+                              <option value="income">{uiText("Income")}</option>
+                              <option
+                                value="transfer"
+                                disabled={ledger.accounts.length < 2}
+                              >
+                                {uiText("Transfer")}
+                              </option>
+                            </select>
+
+                            {effectiveType === "transfer" && transferPair ? (
+                              <div
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "6px",
+                                  flexWrap: "wrap",
+                                }}
+                              >
+                                <select
+                                  value={transferPair.fromAccountId}
+                                  disabled={isBusy}
+                                  aria-label={`${uiText("From account for")} ${group.label}`}
+                                  onChange={(e) =>
+                                    setTransferOverrides((prev) => ({
+                                      ...prev,
+                                      [group.key]: {
+                                        ...prev[group.key],
+                                        fromAccountId: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  style={{ width: "auto", minWidth: "150px" }}
+                                >
+                                  {ledger.accounts.map((a) => (
+                                    <option key={a.id} value={a.id}>
+                                      {uiText("From:")} {a.name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <span
+                                  className="muted"
+                                  style={{ fontWeight: 700 }}
+                                  aria-hidden="true"
+                                >
+                                  →
+                                </span>
+                                <select
+                                  value={transferPair.toAccountId}
+                                  disabled={isBusy}
+                                  aria-label={`${uiText("To account for")} ${group.label}`}
+                                  onChange={(e) =>
+                                    setTransferOverrides((prev) => ({
+                                      ...prev,
+                                      [group.key]: {
+                                        ...prev[group.key],
+                                        toAccountId: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  style={{ width: "auto", minWidth: "150px" }}
+                                >
+                                  {ledger.accounts.map((a) => (
+                                    <option key={a.id} value={a.id}>
+                                      {uiText("To:")} {a.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            ) : effectiveType === "expense" ? (
                               <select
                                 value={chosenCat}
                                 disabled={isBusy}
@@ -1089,7 +1338,7 @@ export function TriageInboxPage({
                                     [group.key]: e.target.value,
                                   }))
                                 }
-                                style={{ width: "auto", minWidth: "200px" }}
+                                style={{ width: "auto", minWidth: "190px" }}
                               >
                                 <option value="">
                                   {uiText("Uncategorised")}
@@ -1113,33 +1362,35 @@ export function TriageInboxPage({
                               </span>
                             )}
 
-                            {group.type !== "income" && chosenCat && onSaveRule && (
-                              <label
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: "6px",
-                                  fontSize: "0.82rem",
-                                  cursor: "pointer",
-                                  whiteSpace: "nowrap",
-                                  width: "auto",
-                                  margin: 0,
-                                }}
-                              >
-                                <input
-                                  type="checkbox"
-                                  style={{ width: "auto", margin: 0 }}
-                                  checked={Boolean(saveRuleFlags[group.key])}
-                                  onChange={(e) =>
-                                    setSaveRuleFlags((prev) => ({
-                                      ...prev,
-                                      [group.key]: e.target.checked,
-                                    }))
-                                  }
-                                />
-                                {uiText("Remember as rule")}
-                              </label>
-                            )}
+                            {effectiveType === "expense" &&
+                              chosenCat &&
+                              onSaveRule && (
+                                <label
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "6px",
+                                    fontSize: "0.82rem",
+                                    cursor: "pointer",
+                                    whiteSpace: "nowrap",
+                                    width: "auto",
+                                    margin: 0,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    style={{ width: "auto", margin: 0 }}
+                                    checked={Boolean(saveRuleFlags[group.key])}
+                                    onChange={(e) =>
+                                      setSaveRuleFlags((prev) => ({
+                                        ...prev,
+                                        [group.key]: e.target.checked,
+                                      }))
+                                    }
+                                  />
+                                  {uiText("Remember as rule")}
+                                </label>
+                              )}
                           </div>
 
                           <div style={{ display: "flex", gap: "8px" }}>
@@ -1154,13 +1405,15 @@ export function TriageInboxPage({
                             <button
                               type="button"
                               className="primary compact-btn"
-                              disabled={isBusy}
+                              disabled={isBusy || transferInvalid}
                               onClick={() => void handleApproveGroup(group)}
                             >
                               <Check size={15} />{" "}
                               {workingKey === group.key
                                 ? uiText("Saving…")
-                                : `${uiText("Approve")} (${group.count})`}
+                                : effectiveType === "transfer"
+                                  ? `${uiText("Record transfer")} (${group.count})`
+                                  : `${uiText("Approve")} (${group.count})`}
                             </button>
                           </div>
                         </div>
@@ -1349,8 +1602,21 @@ export function TriageInboxPage({
               <div style={{ display: "grid", gap: "10px" }}>
                 {filteredUncatGroups.map((group) => {
                   const uKey = `uncat:${group.key}`;
+                  const effectiveType = effectiveUncatType(group);
+                  const isTransferMode =
+                    effectiveType === "transfer" &&
+                    Boolean(onConvertLedgerGroupToTransfer) &&
+                    ledger.accounts.length >= 2;
                   const chosenCat =
                     categoryOverrides[uKey] ?? group.suggestedCategoryId ?? "";
+                  const transferPair = isTransferMode
+                    ? resolvedTransferAccountsForUncat(group)
+                    : null;
+                  const transferInvalid =
+                    isTransferMode &&
+                    (!transferPair?.fromAccountId ||
+                      !transferPair?.toAccountId ||
+                      transferPair.fromAccountId === transferPair.toAccountId);
                   return (
                     <div
                       key={group.key}
@@ -1372,7 +1638,7 @@ export function TriageInboxPage({
                           flexWrap: "wrap",
                         }}
                       >
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                           <strong>{group.label}</strong>
                           <span
                             style={{
@@ -1387,6 +1653,24 @@ export function TriageInboxPage({
                             {group.count}{" "}
                             {group.count === 1 ? uiText("txn") : uiText("txns")}
                           </span>
+                          {group.likelyTransfer && (
+                            <span
+                              style={{
+                                fontSize: "0.72rem",
+                                fontWeight: 600,
+                                padding: "2px 8px",
+                                borderRadius: "999px",
+                                background: "rgba(37, 99, 235, 0.12)",
+                                color: "#1d4ed8",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                              }}
+                            >
+                              <ArrowLeftRight size={11} />
+                              {uiText("Card payment / transfer")}
+                            </span>
+                          )}
                         </div>
                         <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
                           <span className="muted" style={{ fontSize: "0.78rem" }}>
@@ -1413,65 +1697,157 @@ export function TriageInboxPage({
                           justifyContent: "space-between",
                         }}
                       >
-                        <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-                          <select
-                            value={chosenCat}
-                            disabled={isBusy}
-                            onChange={(e) =>
-                              setCategoryOverrides((prev) => ({
-                                ...prev,
-                                [uKey]: e.target.value,
-                              }))
-                            }
-                            style={{ width: "auto", minWidth: "200px" }}
-                          >
-                            <option value="">{uiText("Choose category…")}</option>
-                            {ledger.categories.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.emoji ? `${c.emoji} ` : ""}
-                                {c.name}
-                              </option>
-                            ))}
-                          </select>
-                          {chosenCat && onSaveRule && (
-                            <label
+                        <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                          {onConvertLedgerGroupToTransfer &&
+                            ledger.accounts.length >= 2 && (
+                              <select
+                                value={isTransferMode ? "transfer" : "category"}
+                                disabled={isBusy}
+                                aria-label={`${uiText("Action for")} ${group.label}`}
+                                onChange={(e) =>
+                                  setTypeOverrides((prev) => ({
+                                    ...prev,
+                                    [uKey]:
+                                      e.target.value === "transfer"
+                                        ? "transfer"
+                                        : group.type === "income"
+                                          ? "income"
+                                          : "expense",
+                                  }))
+                                }
+                                style={{ width: "auto", minWidth: "124px" }}
+                              >
+                                <option value="category">
+                                  {uiText("Categorise")}
+                                </option>
+                                <option value="transfer">
+                                  {uiText("Transfer")}
+                                </option>
+                              </select>
+                            )}
+
+                          {isTransferMode && transferPair ? (
+                            <div
                               style={{
                                 display: "inline-flex",
                                 alignItems: "center",
                                 gap: "6px",
-                                fontSize: "0.82rem",
-                                cursor: "pointer",
-                                whiteSpace: "nowrap",
-                                width: "auto",
-                                margin: 0,
+                                flexWrap: "wrap",
                               }}
                             >
-                              <input
-                                type="checkbox"
-                                style={{ width: "auto", margin: 0 }}
-                                checked={Boolean(saveRuleFlags[uKey])}
+                              <select
+                                value={transferPair.fromAccountId}
+                                disabled={isBusy}
+                                aria-label={`${uiText("From account for")} ${group.label}`}
                                 onChange={(e) =>
-                                  setSaveRuleFlags((prev) => ({
+                                  setTransferOverrides((prev) => ({
                                     ...prev,
-                                    [uKey]: e.target.checked,
+                                    [uKey]: {
+                                      ...prev[uKey],
+                                      fromAccountId: e.target.value,
+                                    },
                                   }))
                                 }
-                              />
-                              {uiText("Remember as rule")}
-                            </label>
+                                style={{ width: "auto", minWidth: "150px" }}
+                              >
+                                {ledger.accounts.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {uiText("From:")} {a.name}
+                                  </option>
+                                ))}
+                              </select>
+                              <span className="muted" style={{ fontWeight: 700 }}>
+                                →
+                              </span>
+                              <select
+                                value={transferPair.toAccountId}
+                                disabled={isBusy}
+                                aria-label={`${uiText("To account for")} ${group.label}`}
+                                onChange={(e) =>
+                                  setTransferOverrides((prev) => ({
+                                    ...prev,
+                                    [uKey]: {
+                                      ...prev[uKey],
+                                      toAccountId: e.target.value,
+                                    },
+                                  }))
+                                }
+                                style={{ width: "auto", minWidth: "150px" }}
+                              >
+                                {ledger.accounts.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {uiText("To:")} {a.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : (
+                            <>
+                              <select
+                                value={chosenCat}
+                                disabled={isBusy}
+                                onChange={(e) =>
+                                  setCategoryOverrides((prev) => ({
+                                    ...prev,
+                                    [uKey]: e.target.value,
+                                  }))
+                                }
+                                style={{ width: "auto", minWidth: "200px" }}
+                              >
+                                <option value="">{uiText("Choose category…")}</option>
+                                {ledger.categories.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.emoji ? `${c.emoji} ` : ""}
+                                    {c.name}
+                                  </option>
+                                ))}
+                              </select>
+                              {chosenCat && onSaveRule && (
+                                <label
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "6px",
+                                    fontSize: "0.82rem",
+                                    cursor: "pointer",
+                                    whiteSpace: "nowrap",
+                                    width: "auto",
+                                    margin: 0,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    style={{ width: "auto", margin: 0 }}
+                                    checked={Boolean(saveRuleFlags[uKey])}
+                                    onChange={(e) =>
+                                      setSaveRuleFlags((prev) => ({
+                                        ...prev,
+                                        [uKey]: e.target.checked,
+                                      }))
+                                    }
+                                  />
+                                  {uiText("Remember as rule")}
+                                </label>
+                              )}
+                            </>
                           )}
                         </div>
 
                         <button
                           type="button"
                           className="primary compact-btn"
-                          disabled={isBusy || !chosenCat}
+                          disabled={
+                            isBusy ||
+                            (isTransferMode ? transferInvalid : !chosenCat)
+                          }
                           onClick={() => void handleCategoriseUncatGroup(group)}
                         >
                           <Check size={15} />{" "}
                           {workingKey === uKey
                             ? uiText("Applying…")
-                            : `${uiText("Apply to all")} (${group.count})`}
+                            : isTransferMode
+                              ? `${uiText("Convert to transfer")} (${group.count})`
+                              : `${uiText("Apply to all")} (${group.count})`}
                         </button>
                       </div>
                     </div>
