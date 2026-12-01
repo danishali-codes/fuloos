@@ -17,10 +17,12 @@ import {
   alertToImportTransaction,
   buildCaptureWebhookUrl,
   buildShortcutSnippet,
+  isLikelyTransferAlert,
   matchAccountHint,
   parseClipboardOrShareAlert,
   pendingCapturedAlerts,
   suggestCategoryForAlert,
+  suggestTransferAccountsForAlert,
   type AlertDraftOverrides,
 } from "./captureAlerts";
 import type { ImportTransaction } from "./csv";
@@ -31,6 +33,7 @@ import {
   uaeToday,
   type CaptureTokenInfo,
   type CapturedAlert,
+  type Kind,
   type Ledger,
 } from "./domain";
 import { loadLedgerModel, type ModelState } from "./ledger/loader";
@@ -45,8 +48,9 @@ import type { LearningStore } from "./ledger/learningStore";
 
 interface RowDraft {
   account_id?: string;
+  to_account_id?: string;
   category_id?: string | null;
-  type?: "expense" | "income";
+  type?: Kind;
   amountText?: string;
   date?: string;
   payee?: string;
@@ -228,16 +232,43 @@ export function CaptureAlertsModal({
       const d = drafts[alert.id] ?? {};
       const amount =
         d.amountText !== undefined ? minor(d.amountText) : alert.parsed_amount;
+      const effectiveType: Kind =
+        d.type ??
+        (isLikelyTransferAlert(alert) && ledger.accounts.length >= 2
+          ? "transfer"
+          : alert.parsed_type === "income"
+            ? "income"
+            : "expense");
+      const transferDefaults =
+        effectiveType === "transfer"
+          ? suggestTransferAccountsForAlert(
+              alert,
+              ledger,
+              tokenInfo?.default_account_id,
+            )
+          : null;
+      const linkedAccountId =
+        alert.account_id &&
+        ledger.accounts.some((a) => a.id === alert.account_id)
+          ? alert.account_id
+          : undefined;
       const overrides: AlertDraftOverrides = {
         account_id:
-          d.account_id ??
-          matchAccountHint(
-            alert.account_hint,
-            ledger.accounts,
-            tokenInfo?.default_account_id,
-          ),
-        category_id: d.category_id,
-        type: d.type ?? (alert.parsed_type === "income" ? "income" : "expense"),
+          effectiveType === "transfer"
+            ? (d.account_id ?? transferDefaults?.fromAccountId)
+            : (d.account_id ??
+              linkedAccountId ??
+              matchAccountHint(
+                alert.account_hint,
+                ledger.accounts,
+                tokenInfo?.default_account_id,
+              )),
+        to_account_id:
+          effectiveType === "transfer"
+            ? (d.to_account_id ?? transferDefaults?.toAccountId ?? null)
+            : null,
+        category_id: effectiveType === "expense" ? d.category_id : null,
+        type: effectiveType,
         amount,
         date: d.date ?? (alert.parsed_date || uaeToday()),
         payee: d.payee,
@@ -504,22 +535,40 @@ export function CaptureAlertsModal({
             {pending.map((alert) => {
               const d = drafts[alert.id] ?? {};
               const suggested = suggestCategoryForAlert(alert, ledger, suggest);
-              const type =
+              const type: Kind =
                 d.type ??
-                (alert.parsed_type === "income" ? "income" : "expense");
+                (isLikelyTransferAlert(alert) && ledger.accounts.length >= 2
+                  ? "transfer"
+                  : alert.parsed_type === "income"
+                    ? "income"
+                    : "expense");
+              const transferDefaults =
+                type === "transfer"
+                  ? suggestTransferAccountsForAlert(
+                      alert,
+                      ledger,
+                      tokenInfo?.default_account_id,
+                    )
+                  : null;
               const linkedAccountId =
                 alert.account_id &&
                 ledger.accounts.some((a) => a.id === alert.account_id)
                   ? alert.account_id
                   : undefined;
               const accountId =
-                d.account_id ??
-                linkedAccountId ??
-                matchAccountHint(
-                  alert.account_hint,
-                  ledger.accounts,
-                  tokenInfo?.default_account_id,
-                );
+                type === "transfer"
+                  ? (d.account_id ?? transferDefaults?.fromAccountId ?? "")
+                  : (d.account_id ??
+                    linkedAccountId ??
+                    matchAccountHint(
+                      alert.account_hint,
+                      ledger.accounts,
+                      tokenInfo?.default_account_id,
+                    ));
+              const toAccountId =
+                type === "transfer"
+                  ? (d.to_account_id ?? transferDefaults?.toAccountId ?? "")
+                  : "";
               const preSuggestedCategory =
                 alert.suggested_category_id &&
                 categoryIds.has(alert.suggested_category_id)
@@ -625,19 +674,44 @@ export function CaptureAlertsModal({
                       <select
                         value={type}
                         disabled={isBusy}
-                        onChange={(e) =>
-                          setDraft(alert.id, {
-                            type: e.target.value as "expense" | "income",
-                          })
-                        }
+                        onChange={(e) => {
+                          const nextType = e.target.value as Kind;
+                          if (nextType === "transfer") {
+                            const suggestedPair =
+                              suggestTransferAccountsForAlert(
+                                alert,
+                                ledger,
+                                tokenInfo?.default_account_id,
+                              );
+                            setDraft(alert.id, {
+                              type: nextType,
+                              account_id: suggestedPair.fromAccountId,
+                              to_account_id: suggestedPair.toAccountId,
+                              category_id: null,
+                            });
+                          } else {
+                            setDraft(alert.id, {
+                              type: nextType,
+                              to_account_id: undefined,
+                            });
+                          }
+                        }}
                       >
                         <option value="expense">{uiText("Expense")}</option>
                         <option value="income">{uiText("Income")}</option>
+                        <option
+                          value="transfer"
+                          disabled={ledger.accounts.length < 2}
+                        >
+                          {uiText("Transfer")}
+                        </option>
                       </select>
                     </label>
                     <label>
                       {" "}
-                      {uiText("Account")}{" "}
+                      {type === "transfer"
+                        ? uiText("From account")
+                        : uiText("Account")}{" "}
                       <select
                         value={accountId}
                         disabled={isBusy}
@@ -652,6 +726,27 @@ export function CaptureAlertsModal({
                         ))}
                       </select>
                     </label>
+                    {type === "transfer" && (
+                      <label>
+                        {" "}
+                        {uiText("To account")}{" "}
+                        <select
+                          value={toAccountId}
+                          disabled={isBusy}
+                          onChange={(e) =>
+                            setDraft(alert.id, {
+                              to_account_id: e.target.value,
+                            })
+                          }
+                        >
+                          {ledger.accounts.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     <label>
                       {" "}
                       {uiText("Date")}{" "}

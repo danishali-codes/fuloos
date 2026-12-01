@@ -1962,6 +1962,28 @@ function App() {
     await bulkUpdate(updatedRows, () => {});
   }
 
+  async function handleConvertLedgerGroupToTransfer(
+    txIds: string[],
+    fromAccountId: string,
+    toAccountId: string,
+  ) {
+    if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) {
+      throw new Error("Choose two different accounts.");
+    }
+    const idSet = new Set(txIds);
+    const updatedRows = ledger.transactions
+      .filter((t) => idSet.has(t.id))
+      .map((t) => ({
+        ...t,
+        type: "transfer" as const,
+        account_id: fromAccountId,
+        to_account_id: toAccountId,
+        category_id: null,
+      }));
+    if (!updatedRows.length) return;
+    await bulkUpdate(updatedRows, () => {});
+  }
+
   async function handleUploadEncryptedClusters(
     clusters: Omit<EncryptedSmsClusterRecord, "id">[],
   ) {
@@ -2818,6 +2840,7 @@ function App() {
               onDismissStagedAlerts={handleDismissStagedAlerts}
               onImportAllStagedUncategorised={handleApproveStagedGroup}
               onCategoriseLedgerGroup={handleCategoriseLedgerGroup}
+              onConvertLedgerGroupToTransfer={handleConvertLedgerGroupToTransfer}
               onSaveRule={(rule) => saveRule(rule)}
               onTeachSms={(target, meta) => {
                 setActiveEncryptedClusterId(meta?.encryptedClusterId ?? null);
