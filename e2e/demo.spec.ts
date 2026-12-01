@@ -480,8 +480,8 @@ test("captured alerts require confirmation and leave the pending queue after imp
     name: "Confirm & import",
     exact: true,
   });
+  await expect(confirmations.first()).toBeVisible();
   const initialCount = await confirmations.count();
-  expect(initialCount).toBeGreaterThanOrEqual(1);
   await dialog
     .locator("textarea")
     .first()
