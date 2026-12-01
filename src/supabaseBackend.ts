@@ -48,6 +48,12 @@ import {
   type Table,
   type TotpEnrollment,
 } from "./backendTypes.ts";
+import {
+  isValidAvatarUrl,
+  normalizeAccent,
+  normalizeUserProfile,
+  type UserProfile,
+} from "./userProfile.ts";
 
 /**
  * Expected Supabase RPC and Edge Function names paired with this client:
@@ -188,6 +194,43 @@ function hasVerifiedTotpFactor(user: SupabaseSession["user"]): boolean {
   );
 }
 
+function extractSupabaseUserMeta(user: SupabaseSession["user"]): {
+  displayName?: string;
+  bio?: string;
+  avatarUrl?: string;
+  avatarAccent?: string;
+} {
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const rawName =
+    typeof meta.display_name === "string" && meta.display_name.trim()
+      ? meta.display_name.trim()
+      : typeof meta.full_name === "string" && meta.full_name.trim()
+        ? meta.full_name.trim()
+        : typeof meta.name === "string" && meta.name.trim()
+          ? meta.name.trim()
+          : undefined;
+  const rawBio =
+    typeof meta.bio === "string" && meta.bio.trim()
+      ? meta.bio.trim()
+      : undefined;
+  const rawAvatar =
+    typeof meta.avatar_url === "string" && isValidAvatarUrl(meta.avatar_url)
+      ? meta.avatar_url.trim()
+      : typeof meta.picture === "string" && isValidAvatarUrl(meta.picture)
+        ? meta.picture.trim()
+        : undefined;
+  const rawAccent =
+    typeof meta.avatar_accent === "string" && meta.avatar_accent.trim()
+      ? normalizeAccent(meta.avatar_accent)
+      : undefined;
+  return {
+    ...(rawName ? { displayName: rawName } : {}),
+    ...(rawBio ? { bio: rawBio } : {}),
+    ...(rawAvatar ? { avatarUrl: rawAvatar } : {}),
+    ...(rawAccent ? { avatarAccent: rawAccent } : {}),
+  };
+}
+
 export class SupabaseBackend implements FuloosBackend {
   readonly kind = "supabase" as const;
   readonly mfaMethod = "totp" as const;
@@ -269,6 +312,7 @@ export class SupabaseBackend implements FuloosBackend {
             mfaEnabled:
               hasVerifiedTotpFactor(sbSession.user) ||
               this.session.user.mfaEnabled,
+            ...extractSupabaseUserMeta(sbSession.user),
           },
         });
       }
@@ -385,6 +429,7 @@ export class SupabaseBackend implements FuloosBackend {
         email: sbSession.user.email ?? "",
         verified: Boolean(sbSession.user.email_confirmed_at),
         mfaEnabled,
+        ...extractSupabaseUserMeta(sbSession.user),
       },
     };
     this.pendingMfa = false;
@@ -1436,6 +1481,101 @@ export class SupabaseBackend implements FuloosBackend {
       ),
     };
     return this.save("user_settings", body, settings.id || undefined);
+  }
+
+  async loadUserProfile(): Promise<UserProfile | null> {
+    if (!this.session) return null;
+    const base = normalizeUserProfile({
+      display_name: this.session.user.displayName ?? "",
+      bio: this.session.user.bio ?? "",
+      avatar_data: this.session.user.avatarUrl ?? null,
+      avatar_accent: this.session.user.avatarAccent,
+    });
+    try {
+      const { data, error } = await this.client
+        .from("fuloos_user_settings")
+        .select("display_name,bio,avatar_data,avatar_accent")
+        .eq("user_id", this.session.user.id)
+        .maybeSingle();
+      if (error || !data) return base;
+      const row = data as Partial<UserProfile>;
+      return normalizeUserProfile({
+        display_name: row.display_name || base.display_name,
+        bio: row.bio || base.bio,
+        avatar_data: row.avatar_data ?? base.avatar_data,
+        avatar_accent: row.avatar_accent || base.avatar_accent,
+      });
+    } catch {
+      return base;
+    }
+  }
+
+  async saveUserProfile(
+    input: UserProfile,
+  ): Promise<{ profile: UserProfile; syncedAvatar: boolean }> {
+    if (!this.session) throw new Error("Please sign in.");
+    const normalized = normalizeUserProfile(input);
+
+    // Sync lightweight fields into Supabase Auth metadata (never store base64 image in JWT).
+    const { data: authData, error: authErr } =
+      await this.client.auth.updateUser({
+        data: {
+          display_name: normalized.display_name,
+          bio: normalized.bio,
+          avatar_accent: normalized.avatar_accent,
+        },
+      });
+    if (authErr) throw this.toError(authErr);
+
+    let syncedAvatar = false;
+    try {
+      const { data: existing } = await this.client
+        .from("fuloos_user_settings")
+        .select("id")
+        .eq("user_id", this.session.user.id)
+        .maybeSingle();
+      const payload = {
+        display_name: normalized.display_name || null,
+        bio: normalized.bio || null,
+        avatar_data: normalized.avatar_data,
+        avatar_accent: normalized.avatar_accent,
+      };
+      if (existing && typeof existing.id === "string") {
+        const { error: updErr } = await this.client
+          .from("fuloos_user_settings")
+          .update(payload)
+          .eq("id", existing.id);
+        if (!updErr) syncedAvatar = true;
+      } else {
+        const { error: insErr } = await this.client
+          .from("fuloos_user_settings")
+          .insert({
+            user_id: this.session.user.id,
+            reporting_currency: defaultUserSettings.reporting_currency,
+            confirm_foreign_mode: defaultUserSettings.confirm_foreign_mode,
+            confirm_foreign_threshold:
+              defaultUserSettings.confirm_foreign_threshold,
+            ...payload,
+          });
+        if (!insErr) syncedAvatar = true;
+      }
+    } catch {
+      syncedAvatar = false;
+    }
+
+    const updatedUser = authData?.user;
+    this.publish({
+      ...this.session,
+      user: {
+        ...this.session.user,
+        ...(updatedUser ? extractSupabaseUserMeta(updatedUser) : {}),
+        displayName: normalized.display_name || undefined,
+        bio: normalized.bio || undefined,
+        avatarAccent: normalized.avatar_accent,
+      },
+    });
+
+    return { profile: normalized, syncedAvatar };
   }
 
   async fetchFxRate(

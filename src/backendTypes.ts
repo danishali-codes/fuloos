@@ -30,6 +30,7 @@ import {
 } from "./currency.ts";
 import { normalizeSplits, normalizeTags } from "./enrichment.ts";
 import type { NetWorthItem, NetWorthSnapshot } from "./netWorth.ts";
+import type { UserProfile } from "./userProfile.ts";
 import type { LearnedTemplate } from "./sms/types.ts";
 
 export type BackendKind = "pocketbase" | "supabase";
@@ -43,6 +44,10 @@ export interface Session {
     email: string;
     verified?: boolean;
     mfaEnabled?: boolean;
+    displayName?: string;
+    bio?: string;
+    avatarUrl?: string;
+    avatarAccent?: string;
   };
 }
 
@@ -416,6 +421,10 @@ export interface FuloosBackend {
     supported: boolean;
   }>;
   saveUserSettings?(settings: UserSettings): Promise<UserSettings>;
+  loadUserProfile?(): Promise<UserProfile | null>;
+  saveUserProfile?(
+    profile: UserProfile,
+  ): Promise<{ profile: UserProfile; syncedAvatar: boolean }>;
   fetchFxRate?(
     from: string,
     to: string,

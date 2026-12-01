@@ -154,6 +154,7 @@ export function MobileInsights({
         )}
       </div>
 
+      <div key={subTab} className="m-subtab-stage">
       {subTab === "analytics" ? (
         <>
           {/* Card 1: Interactive Category Donut Chart */}
@@ -571,6 +572,7 @@ export function MobileInsights({
           )}
         </>
       )}
+      </div>
     </div>
   );
 }

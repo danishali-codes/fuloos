@@ -143,7 +143,7 @@ export function CurrencyPicker({
         aria-label={ariaLabel ?? uiText("Currency")}
         aria-expanded={open}
         aria-haspopup="listbox"
-        className="currency-picker-trigger"
+        className={`currency-picker-trigger${open ? " is-open" : ""}`}
         onClick={() => setOpen((v) => !v)}
         style={{
           display: "flex",
@@ -153,16 +153,16 @@ export function CurrencyPicker({
           width: "100%",
           padding: compact ? "7px 10px" : "9px 12px",
           borderRadius: "10px",
-          border: "1px solid var(--border, #d8d3c8)",
-          background: "var(--surface, #fff)",
-          color: "var(--ink, #1f2421)",
+          border: "1px solid var(--line)",
+          background: "var(--surface)",
+          color: "var(--text)",
           fontSize: compact ? "0.875rem" : "0.95rem",
           cursor: disabled ? "not-allowed" : "pointer",
           textAlign: "start",
         }}
       >
         <span style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
-          <strong style={{ fontWeight: 650, letterSpacing: "0.02em" }}>{code}</strong>
+          <strong style={{ fontWeight: 650, letterSpacing: "0.02em", color: "var(--text)" }}>{code}</strong>
           {!compact && selectedMeta && (
             <span
               className="muted"
@@ -171,13 +171,23 @@ export function CurrencyPicker({
                 textOverflow: "ellipsis",
                 whiteSpace: "nowrap",
                 fontSize: "0.85em",
+                color: "var(--muted)",
               }}
             >
               — {selectedMeta.name}
             </span>
           )}
         </span>
-        <ChevronDown size={15} style={{ flexShrink: 0, opacity: 0.7 }} />
+        <ChevronDown
+          size={15}
+          style={{
+            flexShrink: 0,
+            opacity: 0.72,
+            color: "var(--muted)",
+            transform: open ? "rotate(180deg)" : "rotate(0deg)",
+            transition: "transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)",
+          }}
+        />
       </button>
 
       {open && (
@@ -187,16 +197,17 @@ export function CurrencyPicker({
           aria-label={uiText("Currency")}
           style={{
             position: "absolute",
-            top: "calc(100% + 4px)",
+            top: "calc(100% + 6px)",
             insetInlineStart: 0,
             minWidth: compact ? "250px" : "100%",
             width: "100%",
             maxWidth: "340px",
             zIndex: 60,
-            background: "var(--surface, #fff)",
-            border: "1px solid var(--border, #d8d3c8)",
-            borderRadius: "12px",
-            boxShadow: "0 12px 28px rgba(0, 0, 0, 0.14)",
+            background: "var(--surface)",
+            color: "var(--text)",
+            border: "1px solid var(--border-strong, var(--line))",
+            borderRadius: "14px",
+            boxShadow: "0 16px 36px rgba(0, 0, 0, 0.28)",
             overflow: "hidden",
           }}
         >
@@ -205,11 +216,12 @@ export function CurrencyPicker({
               display: "flex",
               alignItems: "center",
               gap: "8px",
-              padding: "8px 10px",
-              borderBottom: "1px solid var(--border, #e8e3d9)",
+              padding: "9px 11px",
+              borderBottom: "1px solid var(--line)",
+              background: "var(--surface-2, var(--soft-surface))",
             }}
           >
-            <Search size={14} style={{ opacity: 0.6, flexShrink: 0 }} />
+            <Search size={14} style={{ opacity: 0.65, flexShrink: 0, color: "var(--muted)" }} />
             <input
               ref={searchRef}
               type="text"
@@ -223,7 +235,7 @@ export function CurrencyPicker({
                 width: "100%",
                 fontSize: "0.875rem",
                 padding: 0,
-                color: "var(--ink, #1f2421)",
+                color: "var(--text)",
               }}
             />
             {query && (
@@ -236,7 +248,7 @@ export function CurrencyPicker({
                   background: "transparent",
                   padding: "2px",
                   cursor: "pointer",
-                  color: "var(--muted, #6b726e)",
+                  color: "var(--muted)",
                 }}
               >
                 <X size={13} />
@@ -244,7 +256,7 @@ export function CurrencyPicker({
             )}
           </div>
 
-          <div style={{ maxHeight: "230px", overflowY: "auto", padding: "4px" }}>
+          <div style={{ maxHeight: "230px", overflowY: "auto", padding: "5px" }}>
             {recentMetas.length > 0 && (
               <>
                 <div
@@ -253,7 +265,7 @@ export function CurrencyPicker({
                     fontWeight: 600,
                     textTransform: "uppercase",
                     letterSpacing: "0.06em",
-                    color: "var(--muted, #6b726e)",
+                    color: "var(--muted)",
                     padding: "6px 8px 4px",
                   }}
                 >
@@ -273,9 +285,9 @@ export function CurrencyPicker({
                     fontWeight: 600,
                     textTransform: "uppercase",
                     letterSpacing: "0.06em",
-                    color: "var(--muted, #6b726e)",
+                    color: "var(--muted)",
                     padding: "8px 8px 4px",
-                    borderTop: "1px solid var(--border, #ece7dd)",
+                    borderTop: "1px solid var(--line)",
                     marginTop: "4px",
                   }}
                 >
@@ -322,6 +334,7 @@ function CurrencyOptionRow({
       type="button"
       role="option"
       aria-selected={selected}
+      className={`currency-picker-option${selected ? " is-selected" : ""}`}
       onClick={() => onSelect(meta.code)}
       style={{
         display: "flex",
@@ -329,18 +342,18 @@ function CurrencyOptionRow({
         justifyContent: "space-between",
         gap: "8px",
         width: "100%",
-        padding: "7px 8px",
+        padding: "8px 9px",
         border: "none",
-        borderRadius: "8px",
-        background: selected ? "rgba(29, 91, 72, 0.1)" : "transparent",
-        color: "var(--ink, #1f2421)",
+        borderRadius: "9px",
+        background: selected ? "var(--accent-soft)" : "transparent",
+        color: "var(--text)",
         cursor: "pointer",
         textAlign: "start",
         fontSize: "0.875rem",
       }}
     >
       <span style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
-        <strong style={{ width: "38px", flexShrink: 0, fontWeight: 650 }}>
+        <strong style={{ width: "38px", flexShrink: 0, fontWeight: 650, color: selected ? "var(--accent)" : "var(--text)" }}>
           {meta.code}
         </strong>
         <span
@@ -348,7 +361,7 @@ function CurrencyOptionRow({
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
-            opacity: 0.85,
+            color: "var(--text-soft)",
           }}
         >
           {meta.name}
@@ -359,16 +372,16 @@ function CurrencyOptionRow({
           <span
             style={{
               fontSize: "0.7rem",
-              padding: "1px 5px",
+              padding: "1px 6px",
               borderRadius: "999px",
-              background: "var(--surface-2, #f2efe9)",
-              color: "var(--muted, #5c635e)",
+              background: "var(--surface-2, var(--soft-surface))",
+              color: "var(--muted)",
             }}
           >
             {meta.decimals}d
           </span>
         )}
-        {selected && <Check size={14} style={{ color: "var(--accent, #1d5b48)" }} />}
+        {selected && <Check size={14} style={{ color: "var(--accent)" }} />}
       </span>
     </button>
   );

@@ -97,6 +97,14 @@ import type { LearnedTemplate } from "./sms/types";
 import { isMobileApkMode } from "./mobile-ui/isMobileApkMode";
 import { MobileAuth } from "./mobile-ui/MobileAuth";
 import { MobileAppShell } from "./mobile-ui/MobileAppShell";
+import { ProfilePage } from "./ProfilePage";
+import {
+  emptyUserProfile,
+  loadLocalProfile,
+  normalizeUserProfile,
+  saveLocalProfile,
+  type UserProfile,
+} from "./userProfile";
 import { Leaf } from "lucide-react";
 import {
   accountCurrency,
@@ -275,6 +283,71 @@ function App() {
   );
   const [mobileEditQuickTx, setMobileEditQuickTx] =
     useState<Transaction | null>(null);
+  const profileOwnerKey = demo ? "demo" : session?.user.id ?? "";
+  const [userProfile, setUserProfile] = useState<UserProfile>(emptyUserProfile);
+  useEffect(() => {
+    if (!profileOwnerKey) {
+      setUserProfile(emptyUserProfile);
+      return;
+    }
+    const local = loadLocalProfile(profileOwnerKey);
+    const fromSession = normalizeUserProfile({
+      display_name: session?.user.displayName ?? local?.display_name ?? "",
+      bio: session?.user.bio ?? local?.bio ?? "",
+      avatar_data: local?.avatar_data ?? session?.user.avatarUrl ?? null,
+      avatar_accent: session?.user.avatarAccent ?? local?.avatar_accent,
+    });
+    setUserProfile(fromSession);
+
+    if (demo || !session || !backend?.loadUserProfile) return;
+    let active = true;
+    void backend
+      .loadUserProfile()
+      .then((remote) => {
+        if (!active || !remote) return;
+        const merged = normalizeUserProfile({
+          display_name: remote.display_name || fromSession.display_name,
+          bio: remote.bio || fromSession.bio,
+          avatar_data: remote.avatar_data ?? local?.avatar_data ?? fromSession.avatar_data,
+          avatar_accent: remote.avatar_accent || fromSession.avatar_accent,
+        });
+        setUserProfile(merged);
+        saveLocalProfile(profileOwnerKey, merged);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [
+    profileOwnerKey,
+    demo,
+    session?.user.id,
+    session?.user.displayName,
+    session?.user.bio,
+    session?.user.avatarUrl,
+    session?.user.avatarAccent,
+  ]);
+  const saveUserProfile = useCallback(
+    async (
+      next: UserProfile,
+    ): Promise<{ profile: UserProfile; syncedAvatar: boolean }> => {
+      const normalized = normalizeUserProfile(next);
+      setUserProfile(normalized);
+      if (profileOwnerKey) {
+        saveLocalProfile(profileOwnerKey, normalized);
+      }
+      if (!demo && session && backend?.saveUserProfile) {
+        const res = await backend.saveUserProfile(normalized);
+        setUserProfile(res.profile);
+        if (profileOwnerKey) {
+          saveLocalProfile(profileOwnerKey, res.profile);
+        }
+        return res;
+      }
+      return { profile: normalized, syncedAvatar: true };
+    },
+    [demo, profileOwnerKey, session],
+  );
   useEffect(
     () => registerServiceWorker((apply) => setSwUpdate(() => apply)),
     [],
@@ -2581,6 +2654,7 @@ function App() {
           page={page}
           ledger={ledger}
           session={session}
+          userProfile={userProfile}
           demo={demo}
           online={online}
           month={month}
@@ -2627,6 +2701,7 @@ function App() {
           }
           onDeleteTx={(tx) => void remove("transactions", tx.id)}
           onSaveTransaction={save}
+          onSaveProfile={saveUserProfile}
           onAddAccount={() => setModal({ kind: "account" })}
           onEditAccount={(acc) => setModal({ kind: "account", item: acc })}
           onDeleteAccount={setAccountToDelete}
@@ -2681,6 +2756,7 @@ function App() {
         page={page}
         demo={demo}
         session={session}
+        userProfile={userProfile}
         inboxCount={pendingCapturedAlerts(ledger.captured_alerts).length}
         onNavigate={navigatePage}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -2710,7 +2786,9 @@ function App() {
           page={page}
           demo={demo}
           session={session}
+          userProfile={userProfile}
           currency={repCurr}
+          onOpenProfile={() => navigatePage("Profile")}
           onOpenSettings={() => setSettingsOpen(true)}
         />
         <div className="content">
@@ -2769,6 +2847,25 @@ function App() {
               dismissed={schemaDismissed}
               onDismiss={() => setSchemaDismissed(true)}
               backendKind={backend?.kind}
+            />
+          )}
+          <div key={page} className="content-stage">
+          {page === "Profile" && (
+            <ProfilePage
+              profile={userProfile}
+              session={session}
+              demo={demo}
+              ledger={ledger}
+              onSaveProfile={saveUserProfile}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onSignOut={() => {
+                if (demo) {
+                  setDemo(false);
+                  setLedger(emptyLedger);
+                } else {
+                  backend?.signOut();
+                }
+              }}
             />
           )}
           {page === "Overview" && (
@@ -2909,6 +3006,7 @@ function App() {
               onCategorize={(t, categoryId) => void categorize(t, categoryId)}
             />
           )}
+          </div>
           <footer>
             <Leaf size={14} />
             <span>{t("footer.tagline")}</span>
