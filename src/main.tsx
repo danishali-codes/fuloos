@@ -1923,7 +1923,10 @@ function App() {
       else if (deleteOpen) setDeleteOpen(false);
     },
     onNavigate: navigatePage,
-    onOpenCaptureAlerts: () => setCaptureAlertsOpen(true),
+    onOpenCaptureAlerts: () => {
+      if (apkMobile) navigatePage("SmsReview");
+      else setCaptureAlertsOpen(true);
+    },
     onOpenSmsAutoCapture: () => openSmsAutoCapture(),
     onReloadLedger: () => {
       if (!demo && session) void load();
@@ -2264,6 +2267,7 @@ function App() {
           net={net}
           summary={summary}
           monthly={monthly}
+          spending={spending}
           hidden={hidden}
           busy={busy}
           error={error}
@@ -2272,6 +2276,7 @@ function App() {
           accountFilter={accountFilter}
           lockConfig={lockConfig}
           smsLinks={smsLinks}
+          learningStore={learningStore}
           quickAdd={quickAdd}
           editingQuickTx={mobileEditQuickTx}
           selectedTx={mobileSelectedTx}
@@ -2315,7 +2320,6 @@ function App() {
           }
           onEditBudget={(item) => setBudgetModal({ item })}
           onOpenSmsAutoCapture={(accountId) => openSmsAutoCapture(accountId)}
-          onOpenCaptureAlerts={() => setCaptureAlertsOpen(true)}
           unparsedSmsCount={unparsedSmsItems.length}
           onOpenUnparsedSms={() => {
             void refreshUnparsedSms();
@@ -2323,6 +2327,9 @@ function App() {
           }}
           estimatedCount={estimatedList.length}
           onOpenConfirmAmounts={openConfirmAmounts}
+          onImportCapturedAlert={importCapturedAlert}
+          onDismissCapturedAlert={dismissCapturedAlert}
+          onAddCapturedAlert={addCapturedAlert}
           onOpenRules={() => setRulesOpen(true)}
           onOpenImport={() => setImportOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}

@@ -157,7 +157,7 @@ export function useNativeMobile({
       );
       if (platformBridge.getPlatform() === "android") {
         void StatusBar.setBackgroundColor({
-          color: dark ? "#0f1914" : "#f5f7f3",
+          color: dark ? "#070908" : "#f4f6f5",
         }).catch(() => {});
       }
     };

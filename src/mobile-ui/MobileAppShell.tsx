@@ -1,18 +1,28 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { ArrowLeft, Plus } from "lucide-react";
 import type { AppLockConfig } from "../appLock";
 import { pendingCapturedAlerts } from "../captureAlerts";
 import type { Session } from "../client";
-import type { Account, Budget, Ledger, Transaction } from "../domain";
+import type { ImportTransaction } from "../csv";
+import type {
+  Account,
+  Budget,
+  CapturedAlert,
+  Ledger,
+  Transaction,
+} from "../domain";
 import { translateText as uiText } from "../i18n";
+import type { LearningStore } from "../ledger/learningStore";
 import type { SmsAccountLink } from "../mobile/smsLinks";
+import type { SpendingItem } from "../OverviewPage";
 import type { QuickAddDraft } from "../quickAdd";
 import { MobileAccounts } from "./MobileAccounts";
 import { MobileBottomNav, type MobileTabId } from "./MobileBottomNav";
-import { MobileBudgets } from "./MobileBudgets";
 import { MobileHome } from "./MobileHome";
+import { MobileInsights } from "./MobileInsights";
 import { MobileMore } from "./MobileMore";
 import { MobileQuickAddSheet } from "./MobileQuickAddSheet";
+import { MobileSmsInbox } from "./MobileSmsInbox";
 import { MobileTransactions } from "./MobileTransactions";
 import { MobileTxDetailSheet } from "./MobileTxRow";
 
@@ -34,6 +44,7 @@ export function MobileAppShell({
   net,
   summary,
   monthly,
+  spending,
   hidden,
   busy,
   error,
@@ -42,6 +53,7 @@ export function MobileAppShell({
   accountFilter,
   lockConfig,
   smsLinks,
+  learningStore,
   quickAdd,
   editingQuickTx,
   selectedTx,
@@ -64,11 +76,13 @@ export function MobileAppShell({
   onAddBudget,
   onEditBudget,
   onOpenSmsAutoCapture,
-  onOpenCaptureAlerts,
   onOpenUnparsedSms,
   unparsedSmsCount = 0,
   onOpenConfirmAmounts,
   estimatedCount = 0,
+  onImportCapturedAlert,
+  onDismissCapturedAlert,
+  onAddCapturedAlert,
   onOpenRules,
   onOpenImport,
   onOpenSettings,
@@ -86,6 +100,7 @@ export function MobileAppShell({
   net: number;
   summary: { income: number; expense: number; estimatedCount?: number };
   monthly: Transaction[];
+  spending: SpendingItem[];
   hidden: boolean;
   busy: boolean;
   error: string;
@@ -94,6 +109,7 @@ export function MobileAppShell({
   accountFilter: string;
   lockConfig: AppLockConfig | null;
   smsLinks: SmsAccountLink[];
+  learningStore: LearningStore;
   quickAdd: Partial<QuickAddDraft> | null;
   editingQuickTx: Transaction | null;
   selectedTx: Transaction | null;
@@ -120,11 +136,16 @@ export function MobileAppShell({
   onAddBudget: (categoryId?: string) => void;
   onEditBudget: (budget: Budget) => void;
   onOpenSmsAutoCapture: (accountId?: string) => void;
-  onOpenCaptureAlerts: () => void;
   onOpenUnparsedSms?: () => void;
   unparsedSmsCount?: number;
   onOpenConfirmAmounts?: (txId?: string) => void;
   estimatedCount?: number;
+  onImportCapturedAlert: (
+    alert: CapturedAlert,
+    tx: ImportTransaction,
+  ) => Promise<void>;
+  onDismissCapturedAlert: (alertId: string) => Promise<void>;
+  onAddCapturedAlert: (draft: Omit<CapturedAlert, "id">) => Promise<void>;
   onOpenRules: () => void;
   onOpenImport: () => void;
   onOpenSettings: () => void;
@@ -133,6 +154,11 @@ export function MobileAppShell({
   onPrimarySubpageAction: () => void;
   secondaryContent: React.ReactNode;
 }) {
+  useEffect(() => {
+    document.body.classList.add("is-apk-mode");
+    return () => document.body.classList.remove("is-apk-mode");
+  }, []);
+
   const pendingAlerts = pendingCapturedAlerts(ledger.captured_alerts);
   const pendingAlertPreview = pendingAlerts
     .slice(0, 2)
@@ -145,13 +171,15 @@ export function MobileAppShell({
       ? "Overview"
       : page === "Transactions"
         ? "Transactions"
-        : page === "Accounts"
-          ? "Accounts"
+        : page === "Insights" || page === "Budgets"
+          ? "Insights"
           : "More";
 
   const isSecondaryPage = SECONDARY_PAGES.has(page);
+  const isSmsReview = page === "SmsReview";
   const accountsById = new Map(ledger.accounts.map((a) => [a.id, a]));
   const categoriesById = new Map(ledger.categories.map((c) => [c.id, c]));
+  const owner = demo ? "demo" : session?.user.id ?? "demo";
 
   return (
     <div className="m-app">
@@ -165,6 +193,7 @@ export function MobileAppShell({
           net={net}
           summary={summary}
           monthly={monthly}
+          spending={spending}
           hidden={hidden}
           pendingAlertCount={pendingAlerts.length}
           pendingAlertPreview={pendingAlertPreview}
@@ -172,15 +201,14 @@ export function MobileAppShell({
           error={error}
           onToggleHidden={onToggleHidden}
           onChangeMonth={onChangeMonth}
-          onOpenFilteredActivity={(kind) => {
-            onNavigate("Transactions");
-            onKindFilter(kind);
-          }}
           onOpenActivity={() => onNavigate("Transactions")}
-          onOpenBudgets={() => onNavigate("Budgets")}
+          onOpenInsights={() => onNavigate("Insights")}
+          onOpenAccounts={() => onNavigate("Accounts")}
           onOpenMore={() => onNavigate("More")}
-          onOpenCaptureAlerts={onOpenCaptureAlerts}
-          onOpenConfirmAmounts={onOpenConfirmAmounts}
+          onOpenSmsReview={() => onNavigate("SmsReview")}
+          onOpenConfirmAmounts={
+            onOpenConfirmAmounts ? () => onOpenConfirmAmounts() : undefined
+          }
           onSelectTransaction={onSelectTx}
           onExitDemo={onSignOut}
           onRetry={onRetry}
@@ -202,7 +230,22 @@ export function MobileAppShell({
           onKindFilter={onKindFilter}
           onAccountFilter={onAccountFilter}
           onSelectTransaction={onSelectTx}
-          onOpenCaptureAlerts={onOpenCaptureAlerts}
+          onOpenSmsReview={() => onNavigate("SmsReview")}
+        />
+      )}
+
+      {(page === "Insights" || page === "Budgets") && (
+        <MobileInsights
+          key={page}
+          ledger={ledger}
+          monthly={monthly}
+          spending={spending}
+          month={month}
+          hidden={hidden}
+          initialSubTab={page === "Budgets" ? "budgets" : "analytics"}
+          onChangeMonth={onChangeMonth}
+          onAddBudget={onAddBudget}
+          onEditBudget={onEditBudget}
         />
       )}
 
@@ -213,6 +256,7 @@ export function MobileAppShell({
           net={net}
           hidden={hidden}
           smsLinks={smsLinks}
+          onBack={() => onNavigate("Overview")}
           onAddAccount={onAddAccount}
           onEditAccount={onEditAccount}
           onDeleteAccount={onDeleteAccount}
@@ -224,15 +268,17 @@ export function MobileAppShell({
         />
       )}
 
-      {page === "Budgets" && (
-        <MobileBudgets
+      {isSmsReview && (
+        <MobileSmsInbox
           ledger={ledger}
-          month={month}
-          hidden={hidden}
-          onChangeMonth={onChangeMonth}
-          onBack={() => onNavigate("More")}
-          onAddBudget={onAddBudget}
-          onEditBudget={onEditBudget}
+          owner={owner}
+          learning={learningStore}
+          smsLinks={smsLinks}
+          onBack={() => onNavigate("Overview")}
+          onImportAlert={onImportCapturedAlert}
+          onDismissAlert={onDismissCapturedAlert}
+          onAddAlert={onAddCapturedAlert}
+          onOpenFullSmsSetup={onOpenSmsAutoCapture}
         />
       )}
 
@@ -249,8 +295,7 @@ export function MobileAppShell({
           estimatedCount={estimatedCount}
           smsLinks={smsLinks}
           onNavigate={onNavigate}
-          onOpenSmsAutoCapture={() => onOpenSmsAutoCapture()}
-          onOpenCaptureAlerts={onOpenCaptureAlerts}
+          onOpenSmsReview={() => onNavigate("SmsReview")}
           onOpenUnparsedSms={onOpenUnparsedSms}
           onOpenConfirmAmounts={onOpenConfirmAmounts}
           onOpenRules={onOpenRules}
@@ -270,9 +315,9 @@ export function MobileAppShell({
                 aria-label={uiText("Back")}
                 onClick={() => onNavigate("More")}
               >
-                <ArrowLeft size={17} className="rtl-flip" />
+                <ArrowLeft size={16} className="rtl-flip" />
               </button>
-              <h1 className="m-page-title" style={{ fontSize: 19 }}>
+              <h1 className="m-page-title" style={{ fontSize: 18 }}>
                 {uiText(page)}
               </h1>
             </div>
@@ -291,13 +336,15 @@ export function MobileAppShell({
         </>
       )}
 
-      <MobileBottomNav
-        activeTab={activeTab}
-        pendingAlertCount={pendingAlerts.length}
-        disabled={busy}
-        onSelectTab={(tab) => onNavigate(tab)}
-        onQuickAdd={() => onOpenQuickAdd({})}
-      />
+      {!isSmsReview && (
+        <MobileBottomNav
+          activeTab={activeTab}
+          pendingAlertCount={pendingAlerts.length + unparsedSmsCount}
+          disabled={busy}
+          onSelectTab={(tab) => onNavigate(tab)}
+          onQuickAdd={() => onOpenQuickAdd({})}
+        />
+      )}
 
       {selectedTx && (
         <MobileTxDetailSheet

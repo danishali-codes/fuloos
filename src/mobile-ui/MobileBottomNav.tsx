@@ -1,13 +1,13 @@
 import {
+  Ellipsis,
   Home,
-  LayoutGrid,
+  LineChart,
+  List,
   Plus,
-  ReceiptText,
-  Wallet,
 } from "lucide-react";
 import { translateText as uiText } from "../i18n";
 
-export type MobileTabId = "Overview" | "Transactions" | "Accounts" | "More";
+export type MobileTabId = "Overview" | "Transactions" | "Insights" | "More";
 
 export function MobileBottomNav({
   activeTab,
@@ -23,69 +23,71 @@ export function MobileBottomNav({
   onQuickAdd: () => void;
 }) {
   return (
-    <nav className="m-nav" aria-label={uiText("Primary navigation")}>
-      <div className="m-nav-inner">
-        <button
-          type="button"
-          className={`m-nav-tab ${activeTab === "Overview" ? "is-active" : ""}`}
-          aria-current={activeTab === "Overview" ? "page" : undefined}
-          onClick={() => onSelectTab("Overview")}
-        >
-          <span className="m-nav-icon-pill">
-            <Home size={20} />
-          </span>
-          <span>{uiText("Home")}</span>
-        </button>
-
-        <button
-          type="button"
-          className={`m-nav-tab ${activeTab === "Transactions" ? "is-active" : ""}`}
-          aria-current={activeTab === "Transactions" ? "page" : undefined}
-          onClick={() => onSelectTab("Transactions")}
-        >
-          <span className="m-nav-icon-pill">
-            <ReceiptText size={20} />
-          </span>
-          <span>{uiText("Activity")}</span>
-        </button>
-
-        <div className="m-nav-fab-slot">
+    <div className="m-dock-wrap">
+      <div className="m-dock-inner">
+        <nav className="m-dock-pill" aria-label={uiText("Primary navigation")}>
           <button
             type="button"
-            className="m-nav-fab"
-            disabled={disabled}
-            aria-label={uiText("Add transaction")}
-            onClick={onQuickAdd}
+            className={`m-dock-tab ${activeTab === "Overview" ? "is-active" : ""}`}
+            aria-current={activeTab === "Overview" ? "page" : undefined}
+            onClick={() => onSelectTab("Overview")}
           >
-            <Plus size={26} strokeWidth={2.6} />
+            <span className="m-dock-tab-icon">
+              <Home size={19} />
+            </span>
+            <span>{uiText("Home")}</span>
           </button>
-        </div>
+
+          <button
+            type="button"
+            className={`m-dock-tab ${activeTab === "Transactions" ? "is-active" : ""}`}
+            aria-current={activeTab === "Transactions" ? "page" : undefined}
+            onClick={() => onSelectTab("Transactions")}
+          >
+            <span className="m-dock-tab-icon">
+              <List size={19} />
+            </span>
+            <span>{uiText("Activity")}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`m-dock-tab ${activeTab === "Insights" ? "is-active" : ""}`}
+            aria-current={activeTab === "Insights" ? "page" : undefined}
+            onClick={() => onSelectTab("Insights")}
+          >
+            <span className="m-dock-tab-icon">
+              <LineChart size={19} />
+            </span>
+            <span>{uiText("Insights")}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`m-dock-tab ${activeTab === "More" ? "is-active" : ""}`}
+            aria-current={activeTab === "More" ? "page" : undefined}
+            onClick={() => onSelectTab("More")}
+          >
+            <span className="m-dock-tab-icon">
+              <Ellipsis size={19} />
+              {pendingAlertCount > 0 && (
+                <span className="m-dock-dot" aria-hidden />
+              )}
+            </span>
+            <span>{uiText("More")}</span>
+          </button>
+        </nav>
 
         <button
           type="button"
-          className={`m-nav-tab ${activeTab === "Accounts" ? "is-active" : ""}`}
-          aria-current={activeTab === "Accounts" ? "page" : undefined}
-          onClick={() => onSelectTab("Accounts")}
+          className="m-dock-fab"
+          disabled={disabled}
+          aria-label={uiText("Add transaction")}
+          onClick={onQuickAdd}
         >
-          <span className="m-nav-icon-pill">
-            <Wallet size={20} />
-          </span>
-          <span>{uiText("Accounts")}</span>
-        </button>
-
-        <button
-          type="button"
-          className={`m-nav-tab ${activeTab === "More" ? "is-active" : ""}`}
-          aria-current={activeTab === "More" ? "page" : undefined}
-          onClick={() => onSelectTab("More")}
-        >
-          <span className="m-nav-icon-pill">
-            <LayoutGrid size={20} />
-            {pendingAlertCount > 0 && <span className="m-icon-dot" aria-hidden />}
-          </span>
-          <span>{uiText("More")}</span>
+          <Plus size={25} strokeWidth={2.5} />
         </button>
       </div>
-    </nav>
+    </div>
   );
 }

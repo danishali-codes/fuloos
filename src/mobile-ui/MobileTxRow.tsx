@@ -1,10 +1,4 @@
-import {
-  ArrowLeftRight,
-  Pencil,
-  Tag,
-  Trash2,
-  X,
-} from "lucide-react";
+import { ArrowLeftRight, Pencil, Tag, Trash2, X } from "lucide-react";
 import {
   formatCurrency,
   formatFxRate,
@@ -43,16 +37,16 @@ export function formatMonthShort(ym: string): string {
 
 function categoryGlyph(cat: Category | undefined, tx: Transaction) {
   if (tx.type === "transfer") {
-    return <ArrowLeftRight size={18} style={{ color: "var(--m-trf)" }} />;
+    return <ArrowLeftRight size={16} style={{ color: "var(--m-trf)" }} />;
   }
   if (cat?.emoji) return <span>{cat.emoji}</span>;
   const letter = (cat?.name || tx.payee || "•").trim().charAt(0).toUpperCase();
   return (
     <span
       style={{
-        fontSize: 15,
+        fontSize: 13.5,
         fontWeight: 800,
-        color: cat?.color || "var(--m-brand)",
+        color: cat?.color || "var(--m-accent)",
       }}
     >
       {letter}
@@ -77,8 +71,8 @@ export function MobileTxCard({
 }) {
   const badgeBg =
     tx.type === "transfer"
-      ? "var(--m-trf-bg)"
-      : hexAlpha(category?.color ?? "#1b4a39", 0.16);
+      ? "var(--m-trf-soft)"
+      : hexAlpha(category?.color ?? "#22c58b", 0.14);
 
   const accCurr = accountCurrency(account);
   const origCurr = tx.original_currency
@@ -101,11 +95,7 @@ export function MobileTxCard({
   const isSplit = Boolean(tx.splits && tx.splits.length > 0);
 
   return (
-    <button
-      type="button"
-      className="m-tx-card"
-      onClick={() => onSelect(tx)}
-    >
+    <button type="button" className="m-tx-row" onClick={() => onSelect(tx)}>
       <div className="m-cat-badge" style={{ background: badgeBg }} aria-hidden>
         {categoryGlyph(category, tx)}
       </div>
@@ -172,8 +162,8 @@ export function MobileTxDetailSheet({
 }) {
   const badgeBg =
     tx.type === "transfer"
-      ? "var(--m-trf-bg)"
-      : hexAlpha(category?.color ?? "#1b4a39", 0.16);
+      ? "var(--m-trf-soft)"
+      : hexAlpha(category?.color ?? "#22c58b", 0.14);
   const sign = tx.type === "income" ? "+" : tx.type === "expense" ? "−" : "";
   const accCurr = accountCurrency(account);
   const toAccCurr = accountCurrency(toAccount);
@@ -189,11 +179,7 @@ export function MobileTxDetailSheet({
       : account?.name ?? "";
 
   return (
-    <div
-      className="m-sheet-backdrop"
-      role="presentation"
-      onClick={onClose}
-    >
+    <div className="m-sheet-backdrop" role="presentation" onClick={onClose}>
       <div
         className="m-sheet"
         role="dialog"
@@ -202,17 +188,33 @@ export function MobileTxDetailSheet({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="m-sheet-handle" aria-hidden />
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
             <div className="m-cat-badge" style={{ background: badgeBg }}>
               {categoryGlyph(category, tx)}
             </div>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 16, fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <div
+                style={{
+                  fontSize: 15.5,
+                  fontWeight: 800,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
                 {tx.payee || category?.name || uiText("Transaction")}
               </div>
               <div style={{ fontSize: 12, color: "var(--m-muted)" }}>
-                {category?.name ?? uiText("Uncategorized")} · {formatShortDate(tx.date)}
+                {category?.name ?? uiText("Uncategorized")} ·{" "}
+                {formatShortDate(tx.date)}
               </div>
             </div>
           </div>
@@ -228,26 +230,31 @@ export function MobileTxDetailSheet({
 
         <div
           style={{
-            borderRadius: 18,
-            padding: 16,
+            borderRadius: 16,
+            padding: 15,
             textAlign: "center",
-            background: "var(--m-soft)",
+            background: "var(--m-surface-2)",
           }}
         >
-          <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--m-muted)", textTransform: "uppercase" }}>
+          <div
+            style={{
+              fontSize: 11,
+              fontWeight: 700,
+              color: "var(--m-muted)",
+              textTransform: "uppercase",
+            }}
+          >
             {tx.type} {isEst ? `· ${uiText("Estimated")}` : ""}
           </div>
           <div
-            className={`m-num ${
-              tx.type === "income" ? "is-income" : tx.type === "transfer" ? "is-transfer" : ""
-            }`}
+            className="m-num"
             style={{
-              fontSize: 28,
+              fontSize: 26,
               fontWeight: 800,
               marginTop: 4,
               color:
                 tx.type === "income"
-                  ? "var(--m-inc)"
+                  ? "var(--m-accent)"
                   : tx.type === "expense"
                     ? "var(--m-exp)"
                     : "var(--m-trf)",
@@ -258,30 +265,45 @@ export function MobileTxDetailSheet({
               : `${isEst ? "≈ " : ""}${sign}${money(tx.amount, accCurr)}`}
           </div>
           {showForeign && !hidden && (
-            <div style={{ fontSize: 12.5, color: "var(--m-text-soft)", marginTop: 4 }}>
+            <div style={{ fontSize: 12, color: "var(--m-text-2)", marginTop: 4 }}>
               {formatCurrency(tx.original_amount!, origCurr)}
               {tx.fx_rate && tx.fx_rate > 0
                 ? ` · 1 ${origCurr} = ${formatFxRate(tx.fx_rate)} ${accCurr}`
                 : ""}
             </div>
           )}
-          {tx.type === "transfer" && tx.to_amount !== undefined && toAccCurr !== accCurr && !hidden && (
-            <div style={{ fontSize: 12.5, color: "var(--m-text-soft)", marginTop: 4 }}>
-              → {money(tx.to_amount, toAccCurr)}
-            </div>
-          )}
-          <div style={{ fontSize: 12.5, color: "var(--m-text-soft)", marginTop: 4 }}>
+          {tx.type === "transfer" &&
+            tx.to_amount !== undefined &&
+            toAccCurr !== accCurr &&
+            !hidden && (
+              <div style={{ fontSize: 12, color: "var(--m-text-2)", marginTop: 4 }}>
+                → {money(tx.to_amount, toAccCurr)}
+              </div>
+            )}
+          <div style={{ fontSize: 12, color: "var(--m-text-2)", marginTop: 4 }}>
             {accountLabel}
           </div>
           {tx.notes && (
-            <div style={{ fontSize: 12, color: "var(--m-muted)", marginTop: 6 }}>
+            <div style={{ fontSize: 11.5, color: "var(--m-muted)", marginTop: 5 }}>
               {tx.notes}
             </div>
           )}
           {tx.tags && tx.tags.length > 0 && (
-            <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                flexWrap: "wrap",
+                gap: 6,
+                marginTop: 8,
+              }}
+            >
               {tx.tags.map((tag) => (
-                <span key={tag} className="m-mini-tag" style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                <span
+                  key={tag}
+                  className="m-mini-tag"
+                  style={{ display: "inline-flex", alignItems: "center", gap: 3 }}
+                >
                   <Tag size={10} /> {tag}
                 </span>
               ))}
@@ -293,7 +315,7 @@ export function MobileTxDetailSheet({
           <button
             type="button"
             className="m-primary-btn"
-            style={{ height: 44, fontSize: 13.5 }}
+            style={{ height: 43, fontSize: 13 }}
             disabled={busy}
             onClick={() => {
               onClose();
@@ -304,11 +326,11 @@ export function MobileTxDetailSheet({
           </button>
         )}
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 9 }}>
           <button
             type="button"
             className="m-primary-btn"
-            style={{ height: 44, fontSize: 13.5 }}
+            style={{ height: 43, fontSize: 13 }}
             disabled={busy}
             onClick={() => {
               onClose();
@@ -316,12 +338,12 @@ export function MobileTxDetailSheet({
               else onQuickEdit(tx);
             }}
           >
-            <Pencil size={15} /> {uiText("Quick Edit")}
+            <Pencil size={14} /> {uiText("Quick Edit")}
           </button>
           <button
             type="button"
             className="m-google-btn"
-            style={{ height: 44, fontSize: 13.5 }}
+            style={{ height: 43, fontSize: 13 }}
             disabled={busy}
             onClick={() => {
               onClose();
@@ -336,10 +358,10 @@ export function MobileTxDetailSheet({
           type="button"
           className="m-google-btn"
           style={{
-            height: 44,
-            fontSize: 13.5,
+            height: 43,
+            fontSize: 13,
             borderColor: "transparent",
-            background: "var(--m-exp-bg)",
+            background: "var(--m-exp-soft)",
             color: "var(--m-exp)",
           }}
           disabled={busy}
@@ -348,7 +370,7 @@ export function MobileTxDetailSheet({
             onDelete(tx);
           }}
         >
-          <Trash2 size={15} /> {uiText("Delete Transaction")}
+          <Trash2 size={14} /> {uiText("Delete Transaction")}
         </button>
       </div>
     </div>
