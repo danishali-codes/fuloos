@@ -1865,10 +1865,27 @@ function validateBackupExtensions(
       "account_hint",
       "status",
       "created_at_iso",
+      "account_id",
+      "suggested_category_id",
+      "confidence",
+      "top_suggestions",
+      "sms_sender",
+      "card_last4",
+      "parsed_currency",
+      "parsed_original_amount",
+      "parsed_fx_rate",
+      "parsed_fx_rate_date",
+      "parsed_fx_source",
+      "parsed_fx_status",
+      "warnings",
+      "sms_hash",
+      "batch_id",
+      "merchant_key",
+      "txn_type",
     ],
     (a) => {
       if (
-        !["email", "shortcut"].includes(a.source) ||
+        !["email", "shortcut", "sms_native"].includes(a.source) ||
         !["expense", "income", "unknown"].includes(a.parsed_type) ||
         !["pending", "imported", "dismissed"].includes(a.status)
       )

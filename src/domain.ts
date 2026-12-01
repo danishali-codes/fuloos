@@ -260,6 +260,22 @@ export interface CapturedAlert {
   parsed_fx_source?: FxSource;
   parsed_fx_status?: FxStatus;
   warnings?: string[];
+  sms_hash?: string;
+  batch_id?: string;
+  merchant_key?: string;
+  txn_type?: string;
+}
+/** Opt-in end-to-end encrypted (AES-256-GCM) unparsed SMS cluster synced for desktop teaching. */
+export interface EncryptedSmsClusterRecord {
+  id: string;
+  cluster_hash: string;
+  sender_norm: string;
+  message_count: number;
+  salt_b64: string;
+  iv_b64: string;
+  ciphertext_b64: string;
+  created_at?: string;
+  expires_at?: string;
 }
 export interface Ledger {
   accounts: Account[];

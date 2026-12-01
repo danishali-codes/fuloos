@@ -130,6 +130,15 @@ interface FuloosSmsPluginInterface {
     id: number;
     ownerKey?: string;
   }): Promise<{ ok: boolean }>;
+  insertUnparsedSmsBatch(options: {
+    ownerKey?: string;
+    items: Array<{
+      sender: string;
+      received_at: string;
+      sms_hash: string;
+      body: string;
+    }>;
+  }): Promise<{ inserted: number }>;
   getLearnedTemplates(options?: {
     ownerKey?: string;
   }): Promise<{ templates: LearnedTemplate[] }>;
@@ -587,6 +596,15 @@ export const platformBridge = {
       },
       {
         id: 2,
+        sender: "SAMPLE BANK",
+        received_at: "2026-11-13T11:20:00.000Z",
+        sms_hash: "demo-unparsed-1b",
+        body: "SAMPLE BANK Alert: Card *0000 movement 118.00 AED | Ref: SAMPLE PHARMACY | 13-11-2026",
+        created_at: Date.parse("2026-11-13T11:20:00.000Z"),
+        dismissed: false,
+      },
+      {
+        id: 3,
         sender: "DIB",
         received_at: "2026-11-11T14:15:00.000Z",
         sms_hash: "demo-unparsed-2",
@@ -596,6 +614,30 @@ export const platformBridge = {
       },
     ];
     return demoItems.filter((item) => !dismissed.has(item.id));
+  },
+
+  async insertUnparsedSmsBatch(
+    items: Array<{
+      sender: string;
+      received_at: string;
+      sms_hash: string;
+      body: string;
+    }>,
+    ownerKey?: string,
+  ): Promise<number> {
+    if (!items.length) return 0;
+    if (isNativePlatform() && getPlatform() === "android") {
+      try {
+        const res = await FuloosSmsNative.insertUnparsedSmsBatch({
+          ownerKey,
+          items,
+        });
+        return Number(res.inserted ?? 0);
+      } catch {
+        return 0;
+      }
+    }
+    return 0;
   },
 
   async dismissUnparsedSms(

@@ -8,6 +8,7 @@ import {
   type Category,
   type ConfirmForeignMode,
   type DigestDay,
+  type EncryptedSmsClusterRecord,
   type GoalContribution,
   type Household,
   type HouseholdMember,
@@ -29,6 +30,7 @@ import {
 } from "./currency.ts";
 import { normalizeSplits, normalizeTags } from "./enrichment.ts";
 import type { NetWorthItem, NetWorthSnapshot } from "./netWorth.ts";
+import type { LearnedTemplate } from "./sms/types.ts";
 
 export type BackendKind = "pocketbase" | "supabase";
 export type MfaMethod = "email_otp" | "totp";
@@ -355,11 +357,33 @@ export interface FuloosBackend {
   createCapturedAlert(
     alert: Omit<CapturedAlert, "id">,
   ): Promise<CapturedAlert>;
+  createCapturedAlertsMany?(
+    alerts: Omit<CapturedAlert, "id">[],
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<CapturedAlert[]>;
   updateCapturedAlertStatus(
     id: string,
     status: CaptureAlertStatus,
   ): Promise<CapturedAlert>;
+  updateCapturedAlertsStatusMany?(
+    ids: string[],
+    status: CaptureAlertStatus,
+  ): Promise<void>;
   deleteCapturedAlert(id: string): Promise<void>;
+  loadLearnedTemplates?(): Promise<{
+    templates: LearnedTemplate[];
+    supported: boolean;
+  }>;
+  upsertLearnedTemplate?(template: LearnedTemplate): Promise<LearnedTemplate>;
+  deleteLearnedTemplateRemote?(id: string): Promise<void>;
+  loadEncryptedSmsClusters?(): Promise<{
+    clusters: EncryptedSmsClusterRecord[];
+    supported: boolean;
+  }>;
+  upsertEncryptedSmsClusters?(
+    clusters: Omit<EncryptedSmsClusterRecord, "id">[],
+  ): Promise<EncryptedSmsClusterRecord[]>;
+  deleteEncryptedSmsCluster?(id: string): Promise<void>;
   loadHouseholds(): Promise<{
     households: Household[];
     members: HouseholdMember[];
@@ -887,6 +911,10 @@ export function normalizeRecord<K extends Table>(
       ...(Array.isArray(a.warnings) && a.warnings.length
         ? { warnings: a.warnings.map((w) => String(w)) }
         : {}),
+      ...(a.sms_hash ? { sms_hash: String(a.sms_hash) } : {}),
+      ...(a.batch_id ? { batch_id: String(a.batch_id) } : {}),
+      ...(a.merchant_key ? { merchant_key: String(a.merchant_key) } : {}),
+      ...(a.txn_type ? { txn_type: String(a.txn_type) } : {}),
     } as RecordTypes[K];
   }
   if (table === "user_settings") {
