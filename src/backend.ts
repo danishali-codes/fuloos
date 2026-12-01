@@ -67,6 +67,12 @@ export {
   type Table,
   type TotpEnrollment,
 } from "./backendTypes.ts";
+import {
+  isValidAvatarUrl,
+  normalizeAccent,
+  normalizeUserProfile,
+  type UserProfile,
+} from "./userProfile.ts";
 
 type AuthResponse = {
   token: string;
@@ -75,6 +81,10 @@ type AuthResponse = {
     email: string;
     verified?: boolean;
     mfa_enabled?: boolean;
+    display_name?: string;
+    bio?: string;
+    avatar_data?: string;
+    avatar_accent?: string;
   };
 };
 const storageKey = "fuloos.auth.v1";
@@ -237,6 +247,18 @@ export class PocketBaseBackend implements FuloosBackend {
     }
     if (typeof data.record.mfa_enabled === "boolean") {
       user.mfaEnabled = data.record.mfa_enabled;
+    }
+    if (typeof data.record.display_name === "string" && data.record.display_name.trim()) {
+      user.displayName = data.record.display_name.trim();
+    }
+    if (typeof data.record.bio === "string" && data.record.bio.trim()) {
+      user.bio = data.record.bio.trim();
+    }
+    if (typeof data.record.avatar_data === "string" && isValidAvatarUrl(data.record.avatar_data)) {
+      user.avatarUrl = data.record.avatar_data.trim();
+    }
+    if (typeof data.record.avatar_accent === "string" && data.record.avatar_accent.trim()) {
+      user.avatarAccent = normalizeAccent(data.record.avatar_accent);
     }
     const session = {
       token: data.token,
@@ -444,6 +466,75 @@ export class PocketBaseBackend implements FuloosBackend {
     };
     this.publish(updated);
     return updated;
+  }
+  async loadUserProfile(): Promise<UserProfile | null> {
+    if (!this.session) return null;
+    try {
+      const record = await this.request<{
+        display_name?: string;
+        bio?: string;
+        avatar_data?: string;
+        avatar_accent?: string;
+      }>(
+        `/api/collections/fuloos_users/records/${encodeURIComponent(this.session.user.id)}`,
+      );
+      return normalizeUserProfile({
+        display_name: record.display_name ?? this.session.user.displayName ?? "",
+        bio: record.bio ?? this.session.user.bio ?? "",
+        avatar_data: record.avatar_data ?? this.session.user.avatarUrl ?? null,
+        avatar_accent: record.avatar_accent ?? this.session.user.avatarAccent,
+      });
+    } catch {
+      return normalizeUserProfile({
+        display_name: this.session.user.displayName ?? "",
+        bio: this.session.user.bio ?? "",
+        avatar_data: this.session.user.avatarUrl ?? null,
+        avatar_accent: this.session.user.avatarAccent,
+      });
+    }
+  }
+  async saveUserProfile(
+    input: UserProfile,
+  ): Promise<{ profile: UserProfile; syncedAvatar: boolean }> {
+    if (!this.session) throw new Error("Please sign in.");
+    const normalized = normalizeUserProfile(input);
+    let syncedAvatar = false;
+    try {
+      const record = await this.request<{
+        display_name?: string;
+        bio?: string;
+        avatar_data?: string;
+        avatar_accent?: string;
+      }>(
+        `/api/collections/fuloos_users/records/${encodeURIComponent(this.session.user.id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            display_name: normalized.display_name,
+            bio: normalized.bio,
+            avatar_data: normalized.avatar_data ?? "",
+            avatar_accent: normalized.avatar_accent,
+          }),
+        },
+      );
+      syncedAvatar =
+        record.avatar_data !== undefined ||
+        record.display_name !== undefined ||
+        !normalized.avatar_data;
+    } catch {
+      syncedAvatar = false;
+    }
+    this.publish({
+      ...this.session,
+      user: {
+        ...this.session.user,
+        displayName: normalized.display_name || undefined,
+        bio: normalized.bio || undefined,
+        avatarUrl: normalized.avatar_data ?? undefined,
+        avatarAccent: normalized.avatar_accent,
+      },
+    });
+    return { profile: normalized, syncedAvatar };
   }
   async signOutEverywhere(): Promise<void> {
     if (!this.session) throw new Error("Please sign in.");

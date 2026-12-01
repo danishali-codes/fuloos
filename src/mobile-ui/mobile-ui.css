@@ -1227,7 +1227,8 @@ body.is-apk-mode dialog.modal .modal-actions {
 
 .m-switch {
   width: 40px;
-  height: 23px;
+  height: 24px;
+  width: 42px;
   border-radius: 999px;
   padding: 2px;
   background: var(--m-surface-2);
@@ -1235,13 +1236,12 @@ body.is-apk-mode dialog.modal .modal-actions {
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
-  transition: background 0.18s ease;
+  transition: background-color 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease;
 }
 
 .m-switch.is-on {
   background: var(--m-accent);
   border-color: transparent;
-  justify-content: flex-end;
 }
 
 .m-switch-knob {
@@ -1249,7 +1249,16 @@ body.is-apk-mode dialog.modal .modal-actions {
   height: 18px;
   border-radius: 999px;
   background: #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
+  transition: transform 0.26s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.m-switch.is-on .m-switch-knob {
+  transform: translateX(18px);
+}
+
+[dir="rtl"] .m-switch.is-on .m-switch-knob {
+  transform: translateX(-18px);
 }
 
 /* ---------- FLOATING GLASS PILL DOCK + DETACHED + FAB (NEVER SQUISHES) ---------- */
@@ -1260,6 +1269,7 @@ body.is-apk-mode dialog.modal .modal-actions {
   z-index: 45;
   padding: 0 14px;
   pointer-events: none;
+  animation: mDockEnter 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .m-dock-inner {
@@ -1301,6 +1311,14 @@ body.is-apk-mode dialog.modal .modal-actions {
   position: relative;
   min-width: 0;
   padding: 2px;
+  transition:
+    background-color 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.2s ease,
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.m-dock-tab:active {
+  transform: scale(0.92);
 }
 
 .m-dock-tab.is-active {
@@ -1314,6 +1332,11 @@ body.is-apk-mode dialog.modal .modal-actions {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: transform 0.26s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+.m-dock-tab.is-active .m-dock-tab-icon {
+  transform: translateY(-1px) scale(1.08);
 }
 
 .m-dock-dot {
@@ -1324,6 +1347,7 @@ body.is-apk-mode dialog.modal .modal-actions {
   height: 7px;
   border-radius: 999px;
   background: var(--m-warn);
+  animation: mPulseDot 2.4s ease-in-out infinite;
 }
 
 .m-dock-fab {
@@ -1339,10 +1363,14 @@ body.is-apk-mode dialog.modal .modal-actions {
   box-shadow: 0 10px 26px rgba(16, 163, 114, 0.34);
   flex-shrink: 0;
   pointer-events: auto;
+  transition:
+    transform 0.22s cubic-bezier(0.34, 1.4, 0.64, 1),
+    box-shadow 0.22s ease;
 }
 
 .m-dock-fab:active {
-  transform: scale(0.93);
+  transform: scale(0.9) rotate(45deg);
+  box-shadow: 0 6px 16px rgba(16, 163, 114, 0.28);
 }
 
 /* ---------- BOTTOM SHEETS & COMPACT QUICK ADD (FITS 360x740) ---------- */
@@ -1352,10 +1380,12 @@ body.is-apk-mode dialog.modal .modal-actions {
   inset: 0;
   z-index: 80;
   background: rgba(4, 10, 7, 0.6);
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  animation: mBackdropTint 0.22s ease both;
 }
 
 .m-sheet {
@@ -1372,7 +1402,7 @@ body.is-apk-mode dialog.modal .modal-actions {
   display: flex;
   flex-direction: column;
   gap: 13px;
-  animation: mSlideUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: mSheetSpring 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .m-sheet-handle {
@@ -1395,7 +1425,7 @@ body.is-apk-mode dialog.modal .modal-actions {
   padding: calc(10px + env(safe-area-inset-top, 0px)) 16px calc(14px + env(safe-area-inset-bottom, 0px));
   max-width: 520px;
   margin: 0 auto;
-  animation: mSlideUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: mSheetSpring 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
   overflow-y: auto;
   gap: 8px;
 }
@@ -1665,6 +1695,236 @@ body.is-apk-mode dialog.modal .modal-actions {
   padding: 4px 10px;
   font-size: 11px;
   font-weight: 800;
+}
+
+/* ---------- PROFILE BUTTON & FLUID MOBILE MOTION SYSTEM ---------- */
+
+.m-profile-card-btn {
+  width: 100%;
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--m-text);
+  transition:
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    background-color 0.18s ease;
+}
+
+.m-profile-card-btn:active {
+  transform: scale(0.985);
+}
+
+.m-subpage-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.m-view-stage {
+  animation: mPageEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.m-subpage-stage {
+  animation: mSubpageEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.m-subtab-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: mPageEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Staggered card cascade inside mobile pages for effortless flow */
+.m-view-stage .m-page > * {
+  animation: mCardRise 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.m-view-stage .m-page > *:nth-child(1) { animation-delay: 0ms; }
+.m-view-stage .m-page > *:nth-child(2) { animation-delay: 28ms; }
+.m-view-stage .m-page > *:nth-child(3) { animation-delay: 56ms; }
+.m-view-stage .m-page > *:nth-child(4) { animation-delay: 84ms; }
+.m-view-stage .m-page > *:nth-child(5) { animation-delay: 112ms; }
+.m-view-stage .m-page > *:nth-child(6) { animation-delay: 140ms; }
+.m-view-stage .m-page > *:nth-child(7) { animation-delay: 168ms; }
+.m-view-stage .m-page > *:nth-child(n + 8) { animation-delay: 190ms; }
+
+/* Smooth hero & analytics chart reveal */
+.m-chart-reveal {
+  animation: mChartSweep 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.m-bar-fill {
+  transform-origin: bottom center;
+  animation: mBarGrow 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.m-budget-bar-fill,
+.m-sms-progress-fill,
+.m-cat-bar-seg {
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* SMS Review card advance flow */
+.m-sms-card-anim {
+  animation: mCardPopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Tactile micro-interactions */
+.m-card,
+.m-list-card,
+.m-tx-row,
+.m-pref-row,
+.m-seg-pill button,
+.m-filter-chip,
+.m-pill-btn,
+.m-icon-circle,
+.m-key,
+.m-qa-chip,
+.m-qa-kinds button,
+.m-qa-save-btn,
+.m-acct-mini {
+  transition:
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.18s ease,
+    box-shadow 0.2s ease;
+}
+
+.m-tx-row:active,
+.m-pref-row:active,
+.m-acct-mini:active,
+.m-qa-chip:active,
+.m-filter-chip:active,
+.m-qa-save-btn:active {
+  transform: scale(0.985);
+}
+
+.m-auth-card {
+  animation: mCardRise 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes mPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mSubpageEnter {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+[dir="rtl"] .m-subpage-stage {
+  animation-name: mSubpageEnterRtl;
+}
+
+@keyframes mSubpageEnterRtl {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mCardRise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mCardPopIn {
+  from {
+    opacity: 0;
+    transform: translateX(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes mChartSweep {
+  from {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes mBarGrow {
+  from {
+    transform: scaleY(0.08);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes mDockEnter {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mBackdropTint {
+  from {
+    background: rgba(4, 10, 7, 0);
+  }
+  to {
+    background: rgba(4, 10, 7, 0.6);
+  }
+}
+
+@keyframes mSheetSpring {
+  from {
+    transform: translateY(42px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes mPulseDot {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.24);
+    opacity: 0.78;
+  }
 }
 
 @keyframes mSlideUp {

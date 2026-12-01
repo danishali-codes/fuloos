@@ -181,6 +181,7 @@ export function useNativeMobile({
       "Net Worth",
       "Reports",
       "Categories",
+      "Profile",
     ]);
     void CapApp.addListener("backButton", () => {
       if (hasOpenModal) {

@@ -43,6 +43,7 @@ const en = {
   "nav.Reports": "Reports",
   "nav.Accounts": "Accounts",
   "nav.Categories": "Categories",
+  "nav.Profile": "Profile",
 
   // Page Titles & Subtitles
   "header.eyebrow": "YOUR MONEY, IN VIEW",
@@ -63,6 +64,8 @@ const en = {
     "Every account. One place to see where you stand.",
   "header.subtitle.Categories":
     "Organize your money in a way that makes sense to you.",
+  "header.subtitle.Profile":
+    "Personalize your photo, display name, and workspace identity.",
 
   // Primary Action Buttons
   "action.addTransaction": "Add transaction",
@@ -289,6 +292,7 @@ const ar: Record<TranslationKey, string> = {
   "nav.Reports": "التقارير",
   "nav.Accounts": "الحسابات",
   "nav.Categories": "الفئات",
+  "nav.Profile": "الملف الشخصي",
 
   // Page Titles & Subtitles
   "header.eyebrow": "أموالك في متناول نظرك",
@@ -305,6 +309,7 @@ const ar: Record<TranslationKey, string> = {
   "header.subtitle.Reports": "التفاصيل الصغيرة التي تصنع الصورة الكبيرة.",
   "header.subtitle.Accounts": "كل حساباتك في مكان واحد لترى وضعك المالي بوضوح.",
   "header.subtitle.Categories": "نظّم أموالك بالطريقة التي تناسبك.",
+  "header.subtitle.Profile": "خصّص صورتك واسمك وهوية مساحتك المالية.",
 
   // Primary Action Buttons
   "action.addTransaction": "إضافة معاملة",

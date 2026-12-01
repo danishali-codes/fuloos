@@ -14,6 +14,8 @@ import {
 import { backend, type Session } from "./client";
 import { emptyLedger, type Ledger } from "./domain";
 import { useLocale, type TranslationKey } from "./i18n";
+import { UserAvatar } from "./UserAvatar";
+import { resolveProfileDisplay, type UserProfile } from "./userProfile";
 
 const NAV_ITEMS = [
   { name: "Overview", icon: LayoutDashboard },
@@ -31,6 +33,7 @@ export function Sidebar({
   page,
   demo,
   session,
+  userProfile,
   onNavigate,
   onOpenSettings,
   onSignOutDemo,
@@ -38,11 +41,20 @@ export function Sidebar({
   page: string;
   demo: boolean;
   session: Session | null;
+  userProfile?: UserProfile | null;
   onNavigate: (page: string) => void;
   onOpenSettings: () => void;
   onSignOutDemo: (empty: Ledger) => void;
 }) {
   const { t } = useLocale();
+  const display = resolveProfileDisplay({
+    profile: userProfile,
+    sessionUser: session?.user,
+    demo,
+    demoLabel: t("workspace.demo"),
+    demoSubtitle: t("workspace.demoSubtitle"),
+    personalLabel: t("workspace.personal"),
+  });
   return (
     <aside className="sidebar">
       <a
@@ -79,16 +91,27 @@ export function Sidebar({
         <b>{t("sidebar.noteTitle")}</b>
         <p>{t("sidebar.noteBody")}</p>
       </div>
-      <div className="profile">
-        <span className="avatar">
-          {demo ? "D" : session?.user.email?.slice(0, 1).toUpperCase()}
-        </span>
-        <div>
-          <b>{demo ? t("workspace.demo") : session?.user.email?.split("@")[0]}</b>
-          <small>
-            {demo ? t("workspace.demoSubtitle") : t("workspace.personal")}
-          </small>
-        </div>
+      <div className={`profile ${page === "Profile" ? "is-active" : ""}`}>
+        <button
+          type="button"
+          className="profile-trigger"
+          aria-label={t("nav.Profile")}
+          title={t("nav.Profile")}
+          onClick={() => onNavigate("Profile")}
+        >
+          <UserAvatar
+            avatarUrl={display.avatarUrl}
+            initials={display.initials}
+            accent={display.accent}
+            size={36}
+            alt={display.displayName}
+            className="avatar"
+          />
+          <div className="profile-meta">
+            <b>{display.displayName}</b>
+            <small>{display.subtitle}</small>
+          </div>
+        </button>
         <button
           className="icon-button"
           aria-label={t("common.settings")}

@@ -26,28 +26,13 @@ import {
   buildMonthlyCashflowBars,
 } from "./mobileAnalytics";
 import { formatMonthShort, MobileTxCard } from "./MobileTxRow";
-
-function userDisplay(demo: boolean, session: Session | null): {
-  name: string;
-  initials: string;
-} {
-  if (demo) return { name: uiText("Demo"), initials: "DM" };
-  const raw = session?.user.email?.split("@")[0] ?? "Friend";
-  const clean = raw.replace(/[._-]+/g, " ").trim();
-  const parts = clean.split(/\s+/).filter(Boolean);
-  const name = parts[0]
-    ? parts[0].charAt(0).toUpperCase() + parts[0].slice(1)
-    : "Friend";
-  const initials =
-    parts.length >= 2
-      ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
-      : name.slice(0, 2).toUpperCase();
-  return { name, initials };
-}
+import { UserAvatar } from "../UserAvatar";
+import { resolveProfileDisplay, type UserProfile } from "../userProfile";
 
 export function MobileHome({
   ledger,
   session,
+  userProfile,
   demo,
   online,
   month,
@@ -65,6 +50,7 @@ export function MobileHome({
   onOpenActivity,
   onOpenInsights,
   onOpenAccounts,
+  onOpenProfile,
   onOpenMore,
   onOpenSmsReview,
   onOpenConfirmAmounts,
@@ -74,6 +60,7 @@ export function MobileHome({
 }: {
   ledger: Ledger;
   session: Session | null;
+  userProfile?: UserProfile | null;
   demo: boolean;
   online: boolean;
   month: string;
@@ -91,6 +78,7 @@ export function MobileHome({
   onOpenActivity: () => void;
   onOpenInsights: () => void;
   onOpenAccounts: () => void;
+  onOpenProfile?: () => void;
   onOpenMore: () => void;
   onOpenSmsReview: () => void;
   onOpenConfirmAmounts?: () => void;
@@ -100,7 +88,12 @@ export function MobileHome({
 }) {
   const [heroTab, setHeroTab] = useState<"spend" | "balance">("spend");
   const repCurr = reportingCurrency(ledger);
-  const { name, initials } = userDisplay(demo, session);
+  const profileDisplay = resolveProfileDisplay({
+    profile: userProfile,
+    sessionUser: session?.user,
+    demo,
+    demoLabel: uiText("Demo"),
+  });
   const accountsById = useMemo(
     () => new Map(ledger.accounts.map((a) => [a.id, a])),
     [ledger.accounts],
@@ -204,13 +197,20 @@ export function MobileHome({
         <button
           type="button"
           className="m-welcome-wrap"
-          onClick={onOpenMore}
-          aria-label={uiText("Workspace & Settings")}
+          onClick={onOpenProfile ?? onOpenMore}
+          aria-label={uiText("Profile")}
         >
-          <div className="m-avatar">{initials}</div>
+          <UserAvatar
+            avatarUrl={profileDisplay.avatarUrl}
+            initials={profileDisplay.initials}
+            accent={profileDisplay.accent}
+            size={38}
+            alt={profileDisplay.displayName}
+            className="m-avatar"
+          />
           <div style={{ minWidth: 0 }}>
             <div className="m-welcome-sub">{uiText("Welcome back")}</div>
-            <div className="m-welcome-name">{name}</div>
+            <div className="m-welcome-name">{profileDisplay.firstName}</div>
           </div>
         </button>
 
@@ -284,42 +284,14 @@ export function MobileHome({
 
       {/* Arc-Style Hero Card with Live Spending Pace / Balance Curve */}
       <section className="m-card m-arc-hero" aria-label={uiText("Spending and balance overview")}>
-        <div className="m-arc-hero-head">
-          <div style={{ minWidth: 0 }}>
-            <div className="m-arc-hero-eyebrow">
-              {heroTab === "spend"
-                ? `${uiText("Spent in")} ${formatMonthShort(month).split(" ")[0]} (${repCurr})`
-                : `${uiText("Total Net Balance")} (${repCurr})`}
-            </div>
-            <div className="m-arc-hero-amt m-num">
-              {heroTab === "spend" ? fmt(summary.expense) : fmt(net)}
-            </div>
-            <div
-              className={`m-arc-hero-delta m-num ${
-                heroTab === "spend" && isOverPace
-                  ? "is-over"
-                  : heroTab === "balance" && netDelta < 0
-                    ? "is-over"
-                    : ""
-              }`}
-            >
-              {heroTab === "spend" ? (
-                series.budgetTarget > 0 ? (
-                  isOverPace ? (
-                    `${fmt(Math.abs(series.deltaVsPace))} ${uiText("over budget pace")}`
-                  ) : (
-                    `${fmt(series.deltaVsPace)} ${uiText("under budget pace")}`
-                  )
-                ) : (
-                  `${ledger.accounts.length} ${ledger.accounts.length === 1 ? uiText("account") : uiText("accounts")}`
-                )
-              ) : (
-                `${netDelta >= 0 ? "+" : "−"}${fmt(Math.abs(netDelta))} ${uiText("this month")}`
-              )}
-            </div>
+        <div className="m-arc-hero-head" style={{ alignItems: "center" }}>
+          <div className="m-arc-hero-eyebrow" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {heroTab === "spend"
+              ? `${uiText("Spent in")} ${formatMonthShort(month).split(" ")[0]} (${repCurr})`
+              : `${uiText("Net Balance")} (${repCurr})`}
           </div>
 
-          <div className="m-seg-pill" role="tablist">
+          <div className="m-seg-pill" role="tablist" style={{ flexShrink: 0 }}>
             <button
               type="button"
               role="tab"
@@ -341,7 +313,36 @@ export function MobileHome({
           </div>
         </div>
 
-        <div className="m-arc-graph-wrap">
+        <div key={heroTab} className="m-view-stage" style={{ marginTop: 2 }}>
+          <div className="m-arc-hero-amt m-num">
+            {heroTab === "spend" ? fmt(summary.expense) : fmt(net)}
+          </div>
+          <div
+            className={`m-arc-hero-delta m-num ${
+              heroTab === "spend" && isOverPace
+                ? "is-over"
+                : heroTab === "balance" && netDelta < 0
+                  ? "is-over"
+                  : ""
+            }`}
+          >
+            {heroTab === "spend" ? (
+              series.budgetTarget > 0 ? (
+                isOverPace ? (
+                  `${fmt(Math.abs(series.deltaVsPace))} ${uiText("over budget pace")}`
+                ) : (
+                  `${fmt(series.deltaVsPace)} ${uiText("under budget pace")}`
+                )
+              ) : (
+                `${ledger.accounts.length} ${ledger.accounts.length === 1 ? uiText("account") : uiText("accounts")}`
+              )
+            ) : (
+              `${netDelta >= 0 ? "+" : "−"}${fmt(Math.abs(netDelta))} ${uiText("this month")}`
+            )}
+          </div>
+        </div>
+
+        <div key={`${heroTab}-${month}`} className="m-arc-graph-wrap m-chart-reveal">
           <svg
             viewBox={`0 0 ${W} ${H + 14}`}
             style={{ width: "100%", height: 92, display: "block", overflow: "visible" }}

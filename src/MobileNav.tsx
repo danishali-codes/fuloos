@@ -13,6 +13,7 @@ import {
   Settings as SettingsIcon,
   Tags,
   Target,
+  User,
   Wallet,
   Wand2,
   X,
@@ -162,6 +163,15 @@ export function MobileNav({
             </div>
 
             <div className="mobile-sheet-list">
+              <button
+                type="button"
+                className="mobile-sheet-row"
+                onClick={() => go("Profile")}
+              >
+                <User size={18} />
+                <span>{t("nav.Profile")}</span>
+              </button>
+
               <button
                 type="button"
                 className="mobile-sheet-row"

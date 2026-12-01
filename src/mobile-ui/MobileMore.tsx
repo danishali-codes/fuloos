@@ -23,11 +23,14 @@ import type { Session } from "../client";
 import { money, reportingCurrency, type Ledger } from "../domain";
 import { translateText as uiText, useLocale } from "../i18n";
 import type { SmsAccountLink } from "../mobile/smsLinks";
+import { UserAvatar } from "../UserAvatar";
+import { resolveProfileDisplay, type UserProfile } from "../userProfile";
 import { useThemeMode } from "./useThemeMode";
 
 export function MobileMore({
   ledger,
   session,
+  userProfile,
   demo,
   online,
   hidden,
@@ -47,6 +50,7 @@ export function MobileMore({
 }: {
   ledger: Ledger;
   session: Session | null;
+  userProfile?: UserProfile | null;
   demo: boolean;
   online: boolean;
   hidden: boolean;
@@ -69,19 +73,14 @@ export function MobileMore({
   const repCurr = reportingCurrency(ledger);
 
   const email = demo ? uiText("Demo workspace") : session?.user.email ?? "Fuloos";
-  const displayName = demo
-    ? uiText("Demo Account")
-    : (session?.user.email?.split("@")[0] ?? "Fuloos")
-        .replace(/[._-]+/g, " ")
-        .replace(/\b\w/g, (c) => c.toUpperCase());
-  const initials =
-    displayName
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((p) => p[0])
-      .join("")
-      .toUpperCase() || "FL";
+  const profileDisplay = resolveProfileDisplay({
+    profile: userProfile,
+    sessionUser: session?.user,
+    demo,
+    demoLabel: uiText("Demo Account"),
+    demoSubtitle: email,
+    personalLabel: email,
+  });
 
   const activeSmsLinks = smsLinks.filter((l) => l.enabled).length;
   const budgetsCount = (ledger.budgets ?? []).length;
@@ -110,19 +109,34 @@ export function MobileMore({
       </div>
 
       {/* Profile Header Card */}
-      <div className="m-card" style={{ padding: 14, display: "flex", alignItems: "center", gap: 12 }}>
-        <div className="m-avatar" style={{ width: 42, height: 42, fontSize: 14 }}>
-          {initials}
-        </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 14.5, fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {displayName}
+      <button
+        type="button"
+        className="m-card m-profile-card-btn"
+        onClick={() => onNavigate("Profile")}
+      >
+        <UserAvatar
+          avatarUrl={profileDisplay.avatarUrl}
+          initials={profileDisplay.initials}
+          accent={profileDisplay.accent}
+          size={44}
+          alt={profileDisplay.displayName}
+          className="m-avatar"
+        />
+        <div style={{ flex: 1, minWidth: 0, textAlign: "start" }}>
+          <div style={{ fontSize: 15, fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {profileDisplay.displayName}
           </div>
           <div style={{ fontSize: 11.5, color: "var(--m-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {email}
+            {profileDisplay.subtitle}
           </div>
         </div>
-      </div>
+        <span className="m-pref-right" style={{ flexShrink: 0 }}>
+          <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--m-accent)" }}>
+            {uiText("Edit")}
+          </span>
+          <ChevronRight size={15} className="rtl-flip" />
+        </span>
+      </button>
 
       {/* Workspace Grouped Section */}
       <div className="m-list-card">

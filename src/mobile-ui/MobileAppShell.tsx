@@ -25,6 +25,8 @@ import { MobileQuickAddSheet } from "./MobileQuickAddSheet";
 import { MobileSmsInbox } from "./MobileSmsInbox";
 import { MobileTransactions } from "./MobileTransactions";
 import { MobileTxDetailSheet } from "./MobileTxRow";
+import { ProfilePage } from "../ProfilePage";
+import type { UserProfile } from "../userProfile";
 
 const SECONDARY_PAGES = new Set([
   "Recurring",
@@ -38,6 +40,7 @@ export function MobileAppShell({
   page,
   ledger,
   session,
+  userProfile,
   demo,
   online,
   month,
@@ -70,6 +73,7 @@ export function MobileAppShell({
   onOpenFullTxEditor,
   onDeleteTx,
   onSaveTransaction,
+  onSaveProfile,
   onAddAccount,
   onEditAccount,
   onDeleteAccount,
@@ -94,6 +98,7 @@ export function MobileAppShell({
   page: string;
   ledger: Ledger;
   session: Session | null;
+  userProfile: UserProfile;
   demo: boolean;
   online: boolean;
   month: string;
@@ -130,6 +135,9 @@ export function MobileAppShell({
     value: Record<string, unknown>,
     id?: string,
   ) => Promise<void>;
+  onSaveProfile: (
+    next: UserProfile,
+  ) => Promise<{ profile: UserProfile; syncedAvatar: boolean }>;
   onAddAccount: () => void;
   onEditAccount: (acc: Account) => void;
   onDeleteAccount: (acc: Account) => void;
@@ -177,16 +185,23 @@ export function MobileAppShell({
 
   const isSecondaryPage = SECONDARY_PAGES.has(page);
   const isSmsReview = page === "SmsReview";
+  const isSubpage =
+    isSecondaryPage || isSmsReview || page === "Accounts" || page === "Profile";
   const accountsById = new Map(ledger.accounts.map((a) => [a.id, a]));
   const categoriesById = new Map(ledger.categories.map((c) => [c.id, c]));
   const owner = demo ? "demo" : session?.user.id ?? "demo";
 
   return (
     <div className="m-app">
+      <div
+        key={page}
+        className={isSubpage ? "m-subpage-stage" : "m-view-stage"}
+      >
       {page === "Overview" && (
         <MobileHome
           ledger={ledger}
           session={session}
+          userProfile={userProfile}
           demo={demo}
           online={online}
           month={month}
@@ -204,6 +219,7 @@ export function MobileAppShell({
           onOpenActivity={() => onNavigate("Transactions")}
           onOpenInsights={() => onNavigate("Insights")}
           onOpenAccounts={() => onNavigate("Accounts")}
+          onOpenProfile={() => onNavigate("Profile")}
           onOpenMore={() => onNavigate("More")}
           onOpenSmsReview={() => onNavigate("SmsReview")}
           onOpenConfirmAmounts={
@@ -286,6 +302,7 @@ export function MobileAppShell({
         <MobileMore
           ledger={ledger}
           session={session}
+          userProfile={userProfile}
           demo={demo}
           online={online}
           hidden={hidden}
@@ -302,6 +319,20 @@ export function MobileAppShell({
           onOpenImport={onOpenImport}
           onOpenSettings={onOpenSettings}
           onSignOut={onSignOut}
+        />
+      )}
+
+      {page === "Profile" && (
+        <ProfilePage
+          profile={userProfile}
+          session={session}
+          demo={demo}
+          ledger={ledger}
+          mobile
+          onSaveProfile={onSaveProfile}
+          onOpenSettings={onOpenSettings}
+          onSignOut={onSignOut}
+          onBack={() => onNavigate("More")}
         />
       )}
 
@@ -335,6 +366,7 @@ export function MobileAppShell({
           <div className="m-subpage-body">{secondaryContent}</div>
         </>
       )}
+      </div>
 
       {!isSmsReview && (
         <MobileBottomNav

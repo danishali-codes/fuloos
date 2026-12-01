@@ -384,7 +384,7 @@ export function MobileSmsInbox({
               )}
 
               {/* Clean Scannable Bank SMS Card */}
-              <div className="m-card" style={{ padding: 15, display: "flex", flexDirection: "column", gap: 12 }}>
+              <div key={current.id} className="m-card m-sms-card-anim" style={{ padding: 15, display: "flex", flexDirection: "column", gap: 12 }}>
                 <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
                   <div style={{ minWidth: 0 }}>
                     <div

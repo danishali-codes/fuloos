@@ -6,21 +6,33 @@ import { LanguageToggle } from "./LanguageToggle";
 import { PeriodPicker } from "./PeriodPicker";
 import { periodDates, type PeriodSpan } from "./period";
 import { ThemeToggle } from "./ThemeToggle";
+import { UserAvatar } from "./UserAvatar";
+import { resolveProfileDisplay, type UserProfile } from "./userProfile";
 
 export function AppTopbar({
   page,
   demo,
   session,
+  userProfile,
   currency = "AED",
+  onOpenProfile,
   onOpenSettings,
 }: {
   page: string;
   demo: boolean;
   session: Session | null;
+  userProfile?: UserProfile | null;
   currency?: string;
+  onOpenProfile?: () => void;
   onOpenSettings: () => void;
 }) {
   const { t } = useLocale();
+  const display = resolveProfileDisplay({
+    profile: userProfile,
+    sessionUser: session?.user,
+    demo,
+    demoLabel: t("workspace.demo"),
+  });
   return (
     <header className="topbar">
       <span>
@@ -35,12 +47,19 @@ export function AppTopbar({
         </span>
         <button
           type="button"
-          className="small-avatar"
-          aria-label={t("common.settings")}
-          title={t("common.settings")}
-          onClick={onOpenSettings}
+          className="small-avatar-btn"
+          aria-label={onOpenProfile ? t("nav.Profile") : t("common.settings")}
+          title={display.displayName}
+          onClick={onOpenProfile ?? onOpenSettings}
         >
-          {demo ? "D" : session?.user.email?.slice(0, 1).toUpperCase()}
+          <UserAvatar
+            avatarUrl={display.avatarUrl}
+            initials={display.initials}
+            accent={display.accent}
+            size={32}
+            alt={display.displayName}
+            className="small-avatar"
+          />
         </button>
       </div>
     </header>
@@ -116,14 +135,16 @@ export function AppPageHeader({
           <h1>{title}</h1>
           <p>{subtitle}</p>
         </div>
-        <button
-          className="primary"
-          disabled={loading || busy}
-          onClick={onPrimaryAction}
-        >
-          <Plus size={18} />
-          {primaryActionLabel}
-        </button>
+        {page !== "Profile" && (
+          <button
+            className="primary"
+            disabled={loading || busy}
+            onClick={onPrimaryAction}
+          >
+            <Plus size={18} />
+            {primaryActionLabel}
+          </button>
+        )}
       </div>
       {error && (
         <div className="error" role="alert">
