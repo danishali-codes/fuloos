@@ -750,14 +750,16 @@ export function parseSmsUniversal(
   const accCurr = String(ctx.account_currency || "AED").trim().toUpperCase();
 
   // 1. Non-transaction fast checks (English + Arabic OTP, declined, promo)
-  if (COMMON_OTP_RE.test(norm) || ARABIC_OTP_RE.test(norm)) {
-    return buildNonTxUniversal("otp", rawText, norm, ctx, bank, receivedDate, 0.95);
-  }
-  if (COMMON_DECLINED_RE.test(norm) || ARABIC_DECLINED_RE.test(norm)) {
-    return buildNonTxUniversal("declined", rawText, norm, ctx, bank, receivedDate, 0.95);
-  }
-  if (isPromoSms(norm)) {
-    return buildNonTxUniversal("promo", rawText, norm, ctx, bank, receivedDate, 0.9);
+  if (!ctx.ignore_non_tx_filters) {
+    if (COMMON_OTP_RE.test(norm) || ARABIC_OTP_RE.test(norm)) {
+      return buildNonTxUniversal("otp", rawText, norm, ctx, bank, receivedDate, 0.95);
+    }
+    if (COMMON_DECLINED_RE.test(norm) || ARABIC_DECLINED_RE.test(norm)) {
+      return buildNonTxUniversal("declined", rawText, norm, ctx, bank, receivedDate, 0.95);
+    }
+    if (isPromoSms(norm)) {
+      return buildNonTxUniversal("promo", rawText, norm, ctx, bank, receivedDate, 0.9);
+    }
   }
 
   // 2. Extract money candidates and separate transaction amount, billed_amount, and balance_after

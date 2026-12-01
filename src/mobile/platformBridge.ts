@@ -130,6 +130,15 @@ interface FuloosSmsPluginInterface {
     id: number;
     ownerKey?: string;
   }): Promise<{ ok: boolean }>;
+  insertUnparsedSmsBatch(options: {
+    ownerKey?: string;
+    items: Array<{
+      sender: string;
+      received_at: string;
+      sms_hash: string;
+      body: string;
+    }>;
+  }): Promise<{ inserted: number }>;
   getLearnedTemplates(options?: {
     ownerKey?: string;
   }): Promise<{ templates: LearnedTemplate[] }>;
@@ -206,6 +215,30 @@ const DEMO_SAMPLE_SMS: RawNativeSms[] = [
     sender: "ADCB",
     timestampMs: Date.now() - 1000 * 60 * 60 * 24 * 5,
     body: "Your OTP for ADCB online payment is 482910. Do not share it with anyone.",
+  },
+  {
+    id: "demo-5b",
+    sender: "ADCB",
+    timestampMs: Date.now() - 1000 * 60 * 60 * 24 * 4.5,
+    body: "Exclusive offer! Enjoy 20% cashback on dining this weekend with your ADCB Card. Apply now at adcb.example/promo.",
+  },
+  {
+    id: "demo-5c",
+    sender: "ADCB",
+    timestampMs: Date.now() - 1000 * 60 * 60 * 24 * 4.2,
+    body: "Your ADCB Card XX4512 transaction of AED 195.00 at SAMPLE ELECTRONICS was declined due to incorrect PIN.",
+  },
+  {
+    id: "demo-5d",
+    sender: "ADCB",
+    timestampMs: Date.now() - 1000 * 60 * 60 * 24 * 3.8,
+    body: "Your ADCB Card XX4512 monthly summary is ready. Avl Bal is AED 4,064.50.",
+  },
+  {
+    id: "demo-5e",
+    sender: "ADCB",
+    timestampMs: Date.now() - 1000 * 60 * 60 * 24 * 3.5,
+    body: "AED 85.00 spent on your ADCB Card XX4512 at SAMPLE REWARDS CAFE, DUBAI-AE on 12/11/2026. Ref OTP-9921. Avl Bal is AED 4,064.50.",
   },
   {
     id: "demo-6",
@@ -587,6 +620,15 @@ export const platformBridge = {
       },
       {
         id: 2,
+        sender: "SAMPLE BANK",
+        received_at: "2026-11-13T11:20:00.000Z",
+        sms_hash: "demo-unparsed-1b",
+        body: "SAMPLE BANK Alert: Card *0000 movement 118.00 AED | Ref: SAMPLE PHARMACY | 13-11-2026",
+        created_at: Date.parse("2026-11-13T11:20:00.000Z"),
+        dismissed: false,
+      },
+      {
+        id: 3,
         sender: "DIB",
         received_at: "2026-11-11T14:15:00.000Z",
         sms_hash: "demo-unparsed-2",
@@ -596,6 +638,30 @@ export const platformBridge = {
       },
     ];
     return demoItems.filter((item) => !dismissed.has(item.id));
+  },
+
+  async insertUnparsedSmsBatch(
+    items: Array<{
+      sender: string;
+      received_at: string;
+      sms_hash: string;
+      body: string;
+    }>,
+    ownerKey?: string,
+  ): Promise<number> {
+    if (!items.length) return 0;
+    if (isNativePlatform() && getPlatform() === "android") {
+      try {
+        const res = await FuloosSmsNative.insertUnparsedSmsBatch({
+          ownerKey,
+          items,
+        });
+        return Number(res.inserted ?? 0);
+      } catch {
+        return 0;
+      }
+    }
+    return 0;
   },
 
   async dismissUnparsedSms(

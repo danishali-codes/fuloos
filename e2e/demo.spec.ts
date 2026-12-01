@@ -476,6 +476,12 @@ test("captured alerts require confirmation and leave the pending queue after imp
   await navTo(page, "Transactions");
   await page.getByRole("button", { name: /^Captured alerts/ }).click();
   const dialog = page.getByRole("dialog");
+  const confirmations = dialog.getByRole("button", {
+    name: "Confirm & import",
+    exact: true,
+  });
+  await expect(confirmations.first()).toBeVisible();
+  const initialCount = await confirmations.count();
   await dialog
     .locator("textarea")
     .first()
@@ -485,15 +491,11 @@ test("captured alerts require confirmation and leave the pending queue after imp
   await dialog
     .getByRole("button", { name: "Parse & add to queue", exact: true })
     .click();
-  const confirmations = dialog.getByRole("button", {
-    name: "Confirm & import",
-    exact: true,
-  });
-  await expect(confirmations).toHaveCount(2);
+  await expect(confirmations).toHaveCount(initialCount + 1);
   await expect(dialog.getByLabel("Payee", { exact: true }).first()).toHaveValue(
     /coffee review/i,
   );
   await confirmations.first().click();
-  await expect(confirmations).toHaveCount(1);
+  await expect(confirmations).toHaveCount(initialCount);
   await expect(dialog.getByRole("status")).toContainText("Imported");
 });

@@ -11,10 +11,12 @@ import {
 } from "lucide-react";
 import {
   alertToImportTransaction,
+  isLikelyTransferAlert,
   matchAccountHint,
   parseClipboardOrShareAlert,
   pendingCapturedAlerts,
   suggestCategoryForAlert,
+  suggestTransferAccountsForAlert,
   type AlertDraftOverrides,
 } from "../captureAlerts";
 import type { ImportTransaction } from "../csv";
@@ -24,6 +26,7 @@ import {
   money,
   uaeToday,
   type CapturedAlert,
+  type Kind,
   type Ledger,
 } from "../domain";
 import { translateText as uiText } from "../i18n";
@@ -44,8 +47,9 @@ import type { SmsAccountLink } from "../mobile/smsLinks";
 
 interface AlertEditState {
   account_id?: string;
+  to_account_id?: string;
   category_id?: string | null;
-  type?: "expense" | "income";
+  type?: Kind;
   amountText?: string;
   date?: string;
   payee?: string;
@@ -153,16 +157,31 @@ export function MobileSmsInbox({
     if (!current) return null;
     const d = edits[current.id] ?? {};
     const suggested = suggestCategoryForAlert(current, ledger, suggest);
-    const type: "expense" | "income" =
-      d.type ?? (current.parsed_type === "income" ? "income" : "expense");
+    const type: Kind =
+      d.type ??
+      (isLikelyTransferAlert(current) && ledger.accounts.length >= 2
+        ? "transfer"
+        : current.parsed_type === "income"
+          ? "income"
+          : "expense");
+    const transferDefaults =
+      type === "transfer"
+        ? suggestTransferAccountsForAlert(current, ledger, null)
+        : null;
     const linkedAccountId =
       current.account_id && accountsById.has(current.account_id)
         ? current.account_id
         : undefined;
     const accountId =
-      d.account_id ??
-      linkedAccountId ??
-      matchAccountHint(current.account_hint, ledger.accounts, null);
+      type === "transfer"
+        ? (d.account_id ?? transferDefaults?.fromAccountId ?? "")
+        : (d.account_id ??
+          linkedAccountId ??
+          matchAccountHint(current.account_hint, ledger.accounts, null));
+    const toAccountId =
+      type === "transfer"
+        ? (d.to_account_id ?? transferDefaults?.toAccountId ?? "")
+        : "";
     const preSuggested =
       current.suggested_category_id &&
       categoryIds.has(current.suggested_category_id)
@@ -191,6 +210,7 @@ export function MobileSmsInbox({
     return {
       type,
       accountId,
+      toAccountId,
       categoryId,
       payee,
       date,
@@ -208,6 +228,10 @@ export function MobileSmsInbox({
       const amount = minor(currentResolved.amountText);
       const overrides: AlertDraftOverrides = {
         account_id: currentResolved.accountId,
+        to_account_id:
+          currentResolved.type === "transfer"
+            ? currentResolved.toAccountId || null
+            : null,
         category_id:
           currentResolved.type === "expense"
             ? currentResolved.categoryId || null
@@ -393,11 +417,16 @@ export function MobileSmsInbox({
                         fontWeight: 800,
                         textTransform: "uppercase",
                         letterSpacing: "0.05em",
-                        color: "var(--m-accent)",
+                        color:
+                          currentResolved.type === "transfer"
+                            ? "#2563eb"
+                            : "var(--m-accent)",
                       }}
                     >
-                      {accountsById.get(currentResolved.accountId)?.name ||
-                        uiText("Select account")}
+                      {currentResolved.type === "transfer"
+                        ? `${accountsById.get(currentResolved.accountId)?.name || uiText("From")} → ${accountsById.get(currentResolved.toAccountId)?.name || uiText("To")}`
+                        : accountsById.get(currentResolved.accountId)?.name ||
+                          uiText("Select account")}
                     </div>
                     <div
                       style={{
@@ -412,9 +441,11 @@ export function MobileSmsInbox({
                     </div>
                     <div style={{ fontSize: 11.5, color: "var(--m-muted)", marginTop: 3 }}>
                       {currentResolved.date} ·{" "}
-                      {currentResolved.type === "income"
-                        ? uiText("Income")
-                        : uiText("Expense")}
+                      {currentResolved.type === "transfer"
+                        ? uiText("Transfer")
+                        : currentResolved.type === "income"
+                          ? uiText("Income")
+                          : uiText("Expense")}
                     </div>
                   </div>
 
@@ -425,13 +456,19 @@ export function MobileSmsInbox({
                         fontSize: 20,
                         fontWeight: 800,
                         color:
-                          currentResolved.type === "income"
-                            ? "var(--m-accent)"
-                            : "var(--m-exp)",
+                          currentResolved.type === "transfer"
+                            ? "#2563eb"
+                            : currentResolved.type === "income"
+                              ? "var(--m-accent)"
+                              : "var(--m-exp)",
                       }}
                     >
-                      {currentResolved.type === "income" ? "+" : "−"}AED{" "}
-                      {currentResolved.amountText}
+                      {currentResolved.type === "transfer"
+                        ? ""
+                        : currentResolved.type === "income"
+                          ? "+"
+                          : "−"}
+                      AED {currentResolved.amountText}
                     </div>
                     <button
                       type="button"
@@ -444,6 +481,96 @@ export function MobileSmsInbox({
                     </button>
                   </div>
                 </div>
+
+                {/* Quick 1-tap Type Switcher (Expense | Income | Transfer) */}
+                <div
+                  className="m-seg-pill"
+                  role="group"
+                  aria-label={uiText("Transaction type")}
+                  style={{ width: "100%", display: "grid", gridTemplateColumns: "1fr 1fr 1fr" }}
+                >
+                  {(["expense", "income", "transfer"] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      disabled={k === "transfer" && ledger.accounts.length < 2}
+                      className={currentResolved.type === k ? "is-active" : ""}
+                      onClick={() => {
+                        if (k === "transfer") {
+                          const pair = suggestTransferAccountsForAlert(
+                            current,
+                            ledger,
+                            null,
+                          );
+                          patchEdit(current.id, {
+                            type: "transfer",
+                            account_id: pair.fromAccountId,
+                            to_account_id: pair.toAccountId,
+                            category_id: null,
+                          });
+                        } else {
+                          patchEdit(current.id, {
+                            type: k,
+                            to_account_id: undefined,
+                          });
+                        }
+                      }}
+                    >
+                      {k === "expense"
+                        ? uiText("Expense")
+                        : k === "income"
+                          ? uiText("Income")
+                          : uiText("Transfer")}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Transfer account pair pickers (shown right away when Transfer is selected) */}
+                {currentResolved.type === "transfer" && (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: 8,
+                      paddingTop: 4,
+                    }}
+                  >
+                    <label className="m-field">
+                      <span className="m-field-label">{uiText("From account")}</span>
+                      <select
+                        className="m-input"
+                        style={{ height: 40, fontSize: 13 }}
+                        value={currentResolved.accountId}
+                        onChange={(e) =>
+                          patchEdit(current.id, { account_id: e.target.value })
+                        }
+                      >
+                        {ledger.accounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="m-field">
+                      <span className="m-field-label">{uiText("To account")}</span>
+                      <select
+                        className="m-input"
+                        style={{ height: 40, fontSize: 13 }}
+                        value={currentResolved.toAccountId}
+                        onChange={(e) =>
+                          patchEdit(current.id, { to_account_id: e.target.value })
+                        }
+                      >
+                        {ledger.accounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                )}
 
                 {/* Inline expandable edit fields (hidden by default so screen stays super clean!) */}
                 {showEditFields && (
@@ -458,22 +585,6 @@ export function MobileSmsInbox({
                   >
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                       <label className="m-field">
-                        <span className="m-field-label">{uiText("Type")}</span>
-                        <select
-                          className="m-input"
-                          style={{ height: 40, fontSize: 13 }}
-                          value={currentResolved.type}
-                          onChange={(e) =>
-                            patchEdit(current.id, {
-                              type: e.target.value as "expense" | "income",
-                            })
-                          }
-                        >
-                          <option value="expense">{uiText("Expense")}</option>
-                          <option value="income">{uiText("Income")}</option>
-                        </select>
-                      </label>
-                      <label className="m-field">
                         <span className="m-field-label">{uiText("Amount (AED)")}</span>
                         <input
                           className="m-input m-num"
@@ -482,6 +593,18 @@ export function MobileSmsInbox({
                           value={currentResolved.amountText}
                           onChange={(e) =>
                             patchEdit(current.id, { amountText: e.target.value })
+                          }
+                        />
+                      </label>
+                      <label className="m-field">
+                        <span className="m-field-label">{uiText("Date")}</span>
+                        <input
+                          type="date"
+                          className="m-input m-num"
+                          style={{ height: 40, fontSize: 12.5 }}
+                          value={currentResolved.date}
+                          onChange={(e) =>
+                            patchEdit(current.id, { date: e.target.value })
                           }
                         />
                       </label>
@@ -499,7 +622,7 @@ export function MobileSmsInbox({
                       />
                     </label>
 
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                    {currentResolved.type !== "transfer" && (
                       <label className="m-field">
                         <span className="m-field-label">{uiText("Account")}</span>
                         <select
@@ -517,19 +640,7 @@ export function MobileSmsInbox({
                           ))}
                         </select>
                       </label>
-                      <label className="m-field">
-                        <span className="m-field-label">{uiText("Date")}</span>
-                        <input
-                          type="date"
-                          className="m-input m-num"
-                          style={{ height: 40, fontSize: 12.5 }}
-                          value={currentResolved.date}
-                          onChange={(e) =>
-                            patchEdit(current.id, { date: e.target.value })
-                          }
-                        />
-                      </label>
-                    </div>
+                    )}
                   </div>
                 )}
 

@@ -445,6 +445,27 @@ class FuloosSmsPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun insertUnparsedSmsBatch(call: PluginCall) {
+        val ownerKey = resolveOwnerKey(call)
+        val arr = call.getArray("items")
+        var inserted = 0
+        if (arr != null && ownerKey.isNotBlank()) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val sender = obj.optString("sender", "").trim()
+                val receivedAt = obj.optString("received_at", "").trim()
+                val smsHash = obj.optString("sms_hash", "").trim()
+                val body = obj.optString("body", "").trim()
+                if (smsHash.isNotEmpty() && body.isNotEmpty()) {
+                    db.insertUnparsedSms(ownerKey, sender, receivedAt, smsHash, body)
+                    inserted++
+                }
+            }
+        }
+        call.resolve(JSObject().put("inserted", inserted))
+    }
+
+    @PluginMethod
     fun getLearnedTemplates(call: PluginCall) {
         val ownerKey = resolveOwnerKey(call)
         val arr = db.getLearnedTemplatesJson(ownerKey)

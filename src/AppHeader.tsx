@@ -1,4 +1,4 @@
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowRight, Plus, Settings as SettingsIcon } from "lucide-react";
 import type { Session } from "./client";
 import { today } from "./domain";
 import { useLocale, type TranslationKey } from "./i18n";
@@ -45,6 +45,15 @@ export function AppTopbar({
         <span className="currency-pill">
           {currency} <span>{t("topbar.country")}</span>
         </span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("common.settings")}
+          title={t("common.settings")}
+          onClick={onOpenSettings}
+        >
+          <SettingsIcon size={17} />
+        </button>
         <button
           type="button"
           className="small-avatar-btn"

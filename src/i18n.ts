@@ -36,6 +36,7 @@ const en = {
   // Navigation
   "nav.Overview": "Overview",
   "nav.Transactions": "Transactions",
+  "nav.Inbox": "Inbox",
   "nav.Recurring": "Recurring",
   "nav.Budgets": "Budgets",
   "nav.Goals": "Goals",
@@ -51,6 +52,8 @@ const en = {
   "header.subtitle.Overview": "Your everyday finances, all in one calm place.",
   "header.subtitle.Transactions":
     "The small details behind the bigger picture.",
+  "header.subtitle.Inbox":
+    "Sort scanned bank transactions grouped by merchant, at your own pace.",
   "header.subtitle.Recurring":
     "Subscriptions, bills and regular income — balances stay untouched until paid.",
   "header.subtitle.Budgets":
@@ -285,6 +288,7 @@ const ar: Record<TranslationKey, string> = {
   // Navigation
   "nav.Overview": "نظرة عامة",
   "nav.Transactions": "المعاملات",
+  "nav.Inbox": "الوارد",
   "nav.Recurring": "المدفوعات المتكررة",
   "nav.Budgets": "الميزانيات",
   "nav.Goals": "الأهداف",
@@ -299,6 +303,7 @@ const ar: Record<TranslationKey, string> = {
   "header.title.Overview": "صورة أكثر وضوحاً.",
   "header.subtitle.Overview": "شؤونك المالية اليومية في مكان واحد هادئ.",
   "header.subtitle.Transactions": "التفاصيل الصغيرة التي تصنع الصورة الكبيرة.",
+  "header.subtitle.Inbox": "رتّب المعاملات الممسوحة حسب التاجر في وقتك المناسب.",
   "header.subtitle.Recurring":
     "الاشتراكات والفواتير والدخل المنتظم — تبقى الأرصدة كما هي حتى الدفع.",
   "header.subtitle.Budgets": "الحدود الشهرية لكل فئة، ومدى توافق إنفاقك معها.",

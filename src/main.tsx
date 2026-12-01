@@ -82,7 +82,7 @@ import { AppModals } from "./AppModals";
 import { AppPageHeader, AppTopbar } from "./AppHeader";
 import { pendingCapturedAlerts } from "./captureAlerts";
 import type { ImportTransaction } from "./csv";
-import type { CapturedAlert } from "./domain";
+import type { CapturedAlert, EncryptedSmsClusterRecord } from "./domain";
 import {
   platformBridge,
   type UnparsedSmsItem,
@@ -91,6 +91,7 @@ import type { SmsAccountLink } from "./mobile/smsLinks";
 import { useNativeMobile } from "./mobile/useNativeMobile";
 import { LearnedTemplatesSection } from "./LearnedTemplatesSection";
 import type { TeachSmsTarget } from "./TeachSmsModal";
+import { TriageInboxPage } from "./TriageInboxPage";
 import { parseSmsV1 } from "./sms/parse";
 import type { LearnedTemplate } from "./sms/types";
 import { isMobileApkMode } from "./mobile-ui/isMobileApkMode";
@@ -231,6 +232,12 @@ function App() {
   const [teachSmsTarget, setTeachSmsTarget] = useState<TeachSmsTarget | null>(
     null,
   );
+  const [activeEncryptedClusterId, setActiveEncryptedClusterId] = useState<
+    string | null
+  >(null);
+  const [encryptedClusters, setEncryptedClusters] = useState<
+    EncryptedSmsClusterRecord[]
+  >([]);
   const [isDebugAndroid, setIsDebugAndroid] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedCategories, setSelectedCategories] = useState<Set<string>>(
@@ -1774,9 +1781,118 @@ function App() {
     void platformBridge.getUnparsedSms(smsOwnerKey, demo).then((items) => {
       if (live) setUnparsedSmsItems(items);
     });
-    void platformBridge.getLearnedTemplates(smsOwnerKey).then((templates) => {
-      if (live) setLearnedTemplates(templates);
-    });
+    void (async () => {
+      const localTemplates = await platformBridge.getLearnedTemplates(smsOwnerKey);
+      if (!live) return;
+      if (!demo && backend?.loadLearnedTemplates) {
+        try {
+          const remote = await backend.loadLearnedTemplates();
+          if (live && remote.supported) {
+            const byId = new Map<string, LearnedTemplate>();
+            for (const t of localTemplates) byId.set(t.id, t);
+            const newlyArrived: LearnedTemplate[] = [];
+            for (const rt of remote.templates) {
+              const existing = byId.get(rt.id);
+              if (!existing) {
+                byId.set(rt.id, rt);
+                newlyArrived.push(rt);
+                await platformBridge.saveLearnedTemplate(rt, smsOwnerKey);
+              } else if ((rt.hits || 0) > (existing.hits || 0)) {
+                byId.set(rt.id, rt);
+                await platformBridge.saveLearnedTemplate(rt, smsOwnerKey);
+              }
+            }
+            const remoteIds = new Set(remote.templates.map((t) => t.id));
+            if (backend.upsertLearnedTemplate) {
+              for (const lt of localTemplates) {
+                if (!remoteIds.has(lt.id)) {
+                  void backend.upsertLearnedTemplate(lt).catch(() => {});
+                }
+              }
+            }
+            if (live) setLearnedTemplates([...byId.values()]);
+            // If desktop taught new formats, automatically re-parse matching local unparsed SMSes
+            if (live && newlyArrived.length > 0) {
+              const localUnparsed = await platformBridge.getUnparsedSms(smsOwnerKey, false);
+              if (live && localUnparsed.length > 0) {
+                const defaultAcc = ledger.accounts[0];
+                const accCurr = defaultAcc ? accountCurrency(defaultAcc) : "AED";
+                const draftsToStage: Omit<CapturedAlert, "id">[] = [];
+                const matchedIds: number[] = [];
+                for (const item of localUnparsed) {
+                  const parsed = parseSmsV1(item.body, {
+                    sender: item.sender,
+                    received_at: item.received_at || new Date().toISOString(),
+                    sms_hash: item.sms_hash,
+                    account_currency: accCurr,
+                    learned_templates: newlyArrived,
+                  });
+                  if (
+                    parsed.kind !== "transaction" ||
+                    !parsed.amount ||
+                    !parsed.parsed_by.startsWith("learned:")
+                  ) {
+                    continue;
+                  }
+                  matchedIds.push(item.id);
+                  const cardHint = parsed.instrument.last4
+                    ? `Card ${parsed.instrument.last4}`
+                    : "";
+                  draftsToStage.push({
+                    source: "sms_native",
+                    status: "pending",
+                    raw_text: "",
+                    sms_sender: item.sender,
+                    sms_hash: item.sms_hash || undefined,
+                    card_last4: parsed.instrument.last4 || undefined,
+                    subject: `${parsed.bank.id || item.sender} SMS`,
+                    created_at_iso: item.received_at || new Date().toISOString(),
+                    parsed_type: parsed.direction === "credit" ? "income" : "expense",
+                    parsed_amount:
+                      parsed.amount.currency === accCurr ? parsed.amount.minor : 0,
+                    parsed_date: parsed.date || today(),
+                    parsed_payee: parsed.counterparty.clean || "",
+                    parsed_notes: `From ${parsed.bank.id || item.sender} SMS (learned format)${cardHint ? ` · ${cardHint}` : ""}`,
+                    account_hint: cardHint,
+                    parsed_original_amount: parsed.amount.minor,
+                    parsed_currency: parsed.amount.currency,
+                    parsed_fx_rate: parsed.amount.currency === accCurr ? 1 : undefined,
+                    parsed_fx_rate_date: parsed.date || today(),
+                    parsed_fx_source:
+                      parsed.amount.currency === accCurr ? "same_currency" : undefined,
+                    parsed_fx_status:
+                      parsed.amount.currency === accCurr ? "exact" : "estimated",
+                  });
+                }
+                if (draftsToStage.length > 0 && backend.createCapturedAlertsMany) {
+                  await backend.createCapturedAlertsMany(draftsToStage).catch(() => {});
+                  for (const id of matchedIds) {
+                    await platformBridge.dismissUnparsedSms(id, smsOwnerKey, false);
+                  }
+                  if (live) {
+                    setUnparsedSmsItems((prev) =>
+                      prev.filter((x) => !matchedIds.includes(x.id)),
+                    );
+                  }
+                }
+              }
+            }
+            return;
+          }
+        } catch {
+          /* fall back to local templates */
+        }
+      }
+      if (live) setLearnedTemplates(localTemplates);
+    })();
+    if (!demo && backend?.loadEncryptedSmsClusters) {
+      void backend
+        .loadEncryptedSmsClusters()
+        .then((res) => {
+          if (live && res.supported) setEncryptedClusters(res.clusters);
+        })
+        .catch(() => {});
+    }
     void platformBridge.getPermissionStatus().then((status) => {
       if (live) setIsDebugAndroid(Boolean(status.isDebugBuild));
     });
@@ -1796,6 +1912,189 @@ function App() {
     }
   }
 
+  async function handleDismissUnparsedMany(items: UnparsedSmsItem[]) {
+    const dismissedIds = new Set<number>();
+    for (const it of items) {
+      const ok = await platformBridge.dismissUnparsedSms(
+        it.id,
+        smsOwnerKey || undefined,
+        demo,
+      );
+      if (ok) dismissedIds.add(it.id);
+    }
+    if (dismissedIds.size > 0) {
+      setUnparsedSmsItems((prev) => prev.filter((x) => !dismissedIds.has(x.id)));
+    }
+  }
+
+  async function handleStageToInbox(
+    drafts: Omit<CapturedAlert, "id">[],
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<number> {
+    if (!drafts.length) return 0;
+    if (demo) {
+      const existingHashes = new Set(
+        (ledger.captured_alerts ?? []).map((a) => a.sms_hash).filter(Boolean),
+      );
+      const fresh: CapturedAlert[] = [];
+      drafts.forEach((d, i) => {
+        if (d.sms_hash && existingHashes.has(d.sms_hash)) return;
+        fresh.push({
+          ...d,
+          raw_text: "",
+          id: `demo-staged-${Date.now()}-${i}`,
+        });
+      });
+      if (fresh.length) {
+        setLedger((prev) => ({
+          ...prev,
+          captured_alerts: [...fresh, ...(prev.captured_alerts ?? [])],
+        }));
+      }
+      onProgress?.(drafts.length, drafts.length);
+      return fresh.length;
+    }
+    if (!backend) throw new Error("Please sign in.");
+    if (backend.createCapturedAlertsMany) {
+      const created = await backend.createCapturedAlertsMany(drafts, onProgress);
+      if (created.length) {
+        setLedger((prev) => ({
+          ...prev,
+          captured_alerts: [...created, ...(prev.captured_alerts ?? [])],
+        }));
+      }
+      return created.length;
+    }
+    const created: CapturedAlert[] = [];
+    for (let i = 0; i < drafts.length; i++) {
+      const rec = await backend.createCapturedAlert(drafts[i]);
+      created.push(rec);
+      onProgress?.(i + 1, drafts.length);
+    }
+    setLedger((prev) => ({
+      ...prev,
+      captured_alerts: [...created, ...(prev.captured_alerts ?? [])],
+    }));
+    return created.length;
+  }
+
+  async function handleApproveStagedGroup(
+    alerts: CapturedAlert[],
+    transactions: ImportTransaction[],
+  ) {
+    if (!alerts.length || !transactions.length) return;
+    await importTransactions(transactions, () => {}, "Triage inbox:");
+    const alertIds = alerts.map((a) => a.id);
+    if (!demo && backend) {
+      if (backend.updateCapturedAlertsStatusMany) {
+        await backend.updateCapturedAlertsStatusMany(alertIds, "imported");
+      } else {
+        for (const id of alertIds) {
+          await backend.updateCapturedAlertStatus(id, "imported");
+        }
+      }
+    }
+    const idSet = new Set(alertIds);
+    setLedger((prev) => ({
+      ...prev,
+      captured_alerts: (prev.captured_alerts ?? []).map((a) =>
+        idSet.has(a.id) ? { ...a, status: "imported" } : a,
+      ),
+    }));
+  }
+
+  async function handleDismissStagedAlerts(alertIds: string[]) {
+    if (!alertIds.length) return;
+    if (!demo && backend) {
+      if (backend.updateCapturedAlertsStatusMany) {
+        await backend.updateCapturedAlertsStatusMany(alertIds, "dismissed");
+      } else {
+        for (const id of alertIds) {
+          await backend.updateCapturedAlertStatus(id, "dismissed");
+        }
+      }
+    }
+    const idSet = new Set(alertIds);
+    setLedger((prev) => ({
+      ...prev,
+      captured_alerts: (prev.captured_alerts ?? []).map((a) =>
+        idSet.has(a.id) ? { ...a, status: "dismissed" } : a,
+      ),
+    }));
+  }
+
+  async function handleCategoriseLedgerGroup(
+    txIds: string[],
+    categoryId: string,
+  ) {
+    const idSet = new Set(txIds);
+    const updatedRows = ledger.transactions
+      .filter((t) => idSet.has(t.id))
+      .map((t) => ({ ...t, category_id: categoryId }));
+    if (!updatedRows.length) return;
+    await bulkUpdate(updatedRows, () => {});
+  }
+
+  async function handleConvertLedgerGroupToTransfer(
+    txIds: string[],
+    fromAccountId: string,
+    toAccountId: string,
+  ) {
+    if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) {
+      throw new Error("Choose two different accounts.");
+    }
+    const idSet = new Set(txIds);
+    const updatedRows = ledger.transactions
+      .filter((t) => idSet.has(t.id))
+      .map((t) => ({
+        ...t,
+        type: "transfer" as const,
+        account_id: fromAccountId,
+        to_account_id: toAccountId,
+        category_id: null,
+      }));
+    if (!updatedRows.length) return;
+    await bulkUpdate(updatedRows, () => {});
+  }
+
+  async function handleUploadEncryptedClusters(
+    clusters: Omit<EncryptedSmsClusterRecord, "id">[],
+  ) {
+    if (!clusters.length) return;
+    if (demo) {
+      const next: EncryptedSmsClusterRecord[] = clusters.map((c, idx) => ({
+        ...c,
+        id: `demo-enc-${c.cluster_hash}-${idx}`,
+        created_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 7 * 86400_000).toISOString(),
+      }));
+      setEncryptedClusters((prev) => {
+        const byHash = new Map(prev.map((x) => [x.cluster_hash, x]));
+        for (const n of next) byHash.set(n.cluster_hash, n);
+        return [...byHash.values()];
+      });
+      return;
+    }
+    if (!backend?.upsertEncryptedSmsClusters) {
+      throw new Error(
+        "Encrypted cluster sync requires the latest Supabase migration.",
+      );
+    }
+    const saved = await backend.upsertEncryptedSmsClusters(clusters);
+    setEncryptedClusters((prev) => {
+      const byHash = new Map(prev.map((x) => [x.cluster_hash, x]));
+      for (const s of saved) byHash.set(s.cluster_hash, s);
+      return [...byHash.values()];
+    });
+  }
+
+  async function handleDeleteEncryptedCluster(id: string) {
+    if (!demo && backend?.deleteEncryptedSmsCluster) {
+      await backend.deleteEncryptedSmsCluster(id);
+    }
+    setEncryptedClusters((prev) => prev.filter((c) => c.id !== id));
+  }
+
   async function handleSaveLearnedTemplate(
     template: LearnedTemplate,
     target: TeachSmsTarget,
@@ -1804,6 +2103,16 @@ function App() {
       template,
       smsOwnerKey || undefined,
     );
+    // Sync wording-only template (zero PII) across devices
+    if (!demo && backend?.upsertLearnedTemplate) {
+      void backend.upsertLearnedTemplate(template).catch(() => {});
+    }
+    // If taught from an unlocked E2E encrypted cluster, delete the ciphertext blob immediately
+    if (activeEncryptedClusterId) {
+      const clusterId = activeEncryptedClusterId;
+      setActiveEncryptedClusterId(null);
+      void handleDeleteEncryptedCluster(clusterId).catch(() => {});
+    }
     const nextTemplates = [
       template,
       ...learnedTemplates.filter(
@@ -1868,6 +2177,7 @@ function App() {
         status: "pending",
         raw_text: "",
         sms_sender: item.sender,
+        sms_hash: item.sms_hash || undefined,
         card_last4: parsed.instrument.last4 || undefined,
         subject: `${parsed.bank.id || item.sender} SMS`,
         created_at_iso: item.received_at || new Date().toISOString(),
@@ -1902,6 +2212,9 @@ function App() {
       tpl.id,
       smsOwnerKey || undefined,
     );
+    if (!demo && backend?.deleteLearnedTemplateRemote) {
+      void backend.deleteLearnedTemplateRemote(tpl.id).catch(() => {});
+    }
     if (ok) {
       setLearnedTemplates((prev) => prev.filter((x) => x.id !== tpl.id));
     }
@@ -2192,8 +2505,15 @@ function App() {
         }}
         unparsedSmsItems={unparsedSmsItems}
         onDismissUnparsedSms={(item) => void handleDismissUnparsedSms(item)}
+        onDismissUnparsedMany={(items) => void handleDismissUnparsedMany(items)}
+        onUploadEncryptedClusters={handleUploadEncryptedClusters}
+        learnedTemplates={learnedTemplates}
+        onStageToInbox={handleStageToInbox}
+        onOpenTriageInbox={() => navigatePage("Inbox")}
+        onUnparsedAdded={() => void refreshUnparsedSms()}
         onTeachUnparsedSms={(item) => {
           setUnparsedSmsOpen(false);
+          setActiveEncryptedClusterId(null);
           setTeachSmsTarget({
             id: item.id,
             sender: item.sender,
@@ -2437,6 +2757,7 @@ function App() {
         demo={demo}
         session={session}
         userProfile={userProfile}
+        inboxCount={pendingCapturedAlerts(ledger.captured_alerts).length}
         onNavigate={navigatePage}
         onOpenSettings={() => setSettingsOpen(true)}
         onSignOutDemo={(empty) => {
@@ -2603,6 +2924,31 @@ function App() {
             </Suspense>
           )}
           {secondaryPages}
+          {page === "Inbox" && (
+            <TriageInboxPage
+              ledger={ledger}
+              owner={demo ? "demo" : (session?.user.id ?? "anonymous")}
+              learning={learningStore}
+              busy={busy}
+              concealed={concealed}
+              unparsedItems={unparsedSmsItems}
+              encryptedClusters={encryptedClusters}
+              onApproveStagedGroup={handleApproveStagedGroup}
+              onDismissStagedAlerts={handleDismissStagedAlerts}
+              onImportAllStagedUncategorised={handleApproveStagedGroup}
+              onCategoriseLedgerGroup={handleCategoriseLedgerGroup}
+              onConvertLedgerGroupToTransfer={handleConvertLedgerGroupToTransfer}
+              onSaveRule={(rule) => saveRule(rule)}
+              onTeachSms={(target, meta) => {
+                setActiveEncryptedClusterId(meta?.encryptedClusterId ?? null);
+                setTeachSmsTarget(target);
+              }}
+              onDismissUnparsedItems={handleDismissUnparsedMany}
+              onUploadEncryptedClusters={handleUploadEncryptedClusters}
+              onDeleteEncryptedCluster={handleDeleteEncryptedCluster}
+              onOpenSmsAutoCapture={() => openSmsAutoCapture()}
+            />
+          )}
           {page === "Accounts" && (
             <AccountsPage
               ledger={ledger}

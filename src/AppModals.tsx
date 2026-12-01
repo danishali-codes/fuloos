@@ -22,6 +22,7 @@ import {
   type Budget,
   type CapturedAlert,
   type Category,
+  type EncryptedSmsClusterRecord,
   type Ledger,
   type RecurringOccurrenceRecord,
   type RecurringSchedule,
@@ -87,7 +88,13 @@ export function AppModals({
   setUnparsedSmsOpen,
   unparsedSmsItems = [],
   onDismissUnparsedSms,
+  onDismissUnparsedMany,
   onTeachUnparsedSms,
+  onUploadEncryptedClusters,
+  learnedTemplates = [],
+  onStageToInbox,
+  onOpenTriageInbox,
+  onUnparsedAdded,
   teachSmsTarget = null,
   setTeachSmsTarget,
   onSaveLearnedTemplate,
@@ -180,7 +187,18 @@ export function AppModals({
   setUnparsedSmsOpen?: (v: boolean) => void;
   unparsedSmsItems?: UnparsedSmsItem[];
   onDismissUnparsedSms?: (item: UnparsedSmsItem) => void;
+  onDismissUnparsedMany?: (items: UnparsedSmsItem[]) => Promise<void> | void;
   onTeachUnparsedSms?: (item: UnparsedSmsItem) => void;
+  onUploadEncryptedClusters?: (
+    clusters: Omit<EncryptedSmsClusterRecord, "id">[],
+  ) => Promise<void>;
+  learnedTemplates?: LearnedTemplate[];
+  onStageToInbox?: (
+    drafts: Omit<CapturedAlert, "id">[],
+    onProgress?: (done: number, total: number) => void,
+  ) => Promise<number>;
+  onOpenTriageInbox?: () => void;
+  onUnparsedAdded?: () => void;
   teachSmsTarget?: TeachSmsTarget | null;
   setTeachSmsTarget?: (target: TeachSmsTarget | null) => void;
   onSaveLearnedTemplate?: (
@@ -606,11 +624,15 @@ export function AppModals({
             owner={demo ? "demo" : (session?.user.id ?? "anonymous")}
             learning={learningStore}
             links={smsLinks}
+            learnedTemplates={learnedTemplates}
             initialAccountId={smsAutoCaptureAccountId}
             onLinksChange={onSmsLinksChange}
             onImportTransactions={(rows, progress, source, onSaved) =>
               importTransactions(rows, progress, source, onSaved)
             }
+            onStageToInbox={onStageToInbox}
+            onOpenTriageInbox={onOpenTriageInbox}
+            onUnparsedAdded={onUnparsedAdded}
             onOpenCaptureAlerts={() => setCaptureAlertsOpen(true)}
             onClose={() => setSmsAutoCaptureOpen(false)}
           />
@@ -705,7 +727,9 @@ export function AppModals({
           items={unparsedSmsItems}
           busy={busy}
           onDismiss={onDismissUnparsedSms}
+          onDismissMany={onDismissUnparsedMany}
           onTeach={onTeachUnparsedSms}
+          onUploadEncryptedClusters={onUploadEncryptedClusters}
           onClose={() => {
             if (!busy) setUnparsedSmsOpen(false);
           }}

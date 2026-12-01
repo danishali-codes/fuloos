@@ -156,6 +156,8 @@ export interface ParseContext {
   disable_bank_templates?: boolean;
   /** Testing/benchmark switch: skip learned templates when true. */
   disable_learned_templates?: boolean;
+  /** Bypass OTP/declined/promo fast-exits when the user explicitly rescues a skipped SMS. */
+  ignore_non_tx_filters?: boolean;
 }
 
 export interface LegacyTypeMapping {

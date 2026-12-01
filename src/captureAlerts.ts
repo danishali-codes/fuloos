@@ -5,7 +5,9 @@ import {
   type Account,
   type CaptureAlertSource,
   type CapturedAlert,
+  type Kind,
   type Ledger,
+  type Transaction,
 } from "./domain.ts";
 import type { UserSuggestion } from "./ledger/learning.ts";
 import {
@@ -221,12 +223,106 @@ export function parseClipboardOrShareAlert(
 
 export interface AlertDraftOverrides {
   account_id?: string;
+  to_account_id?: string | null;
+  to_amount?: number;
   category_id?: string | null;
-  type?: "expense" | "income";
+  type?: Kind;
   amount?: number;
   date?: string;
   payee?: string;
   notes?: string;
+}
+
+const TRANSFER_TEXT_HINT_RE =
+  /\b(?:credit\s*card\s*(?:bill\s*)?payment|card\s*(?:bill\s*)?payment|card\s*repayment|payment\s*received|internal\s*(?:transfer|move)|own\s*account\s*transfer|self\s*transfer)\b/i;
+
+export function isLikelyTransferText(text: string | null | undefined): boolean {
+  return TRANSFER_TEXT_HINT_RE.test(String(text ?? ""));
+}
+
+/** True when a captured alert looks like a credit card bill payment or internal account move. */
+export function isLikelyTransferAlert(alert: CapturedAlert): boolean {
+  if (
+    alert.txn_type === "card_repayment" ||
+    alert.txn_type === "internal_move"
+  ) {
+    return true;
+  }
+  return isLikelyTransferText(
+    `${alert.parsed_payee || ""} ${alert.parsed_notes || ""} ${alert.subject || ""}`,
+  );
+}
+
+/**
+ * Pick smart default `From -> To` accounts when converting an SMS alert into a transfer:
+ * - Credit received on a credit card (e.g. credit card bill paid): From checking -> To credit card.
+ * - Debit from checking towards a credit card payment: From checking -> To credit card.
+ * - Incoming transfer to savings/checking: From another account -> To linked account.
+ * - Outgoing transfer/expense: From linked account -> To another account.
+ */
+export function suggestTransferAccountsForAlert(
+  alert: CapturedAlert,
+  ledger: Ledger,
+  defaultAccountId?: string | null,
+): { fromAccountId: string; toAccountId: string } {
+  const linkedId =
+    alert.account_id && ledger.accounts.some((a) => a.id === alert.account_id)
+      ? alert.account_id
+      : matchAccountHint(alert.account_hint, ledger.accounts, defaultAccountId);
+  const linkedAcc = ledger.accounts.find((a) => a.id === linkedId);
+  const others = ledger.accounts.filter((a) => a.id !== linkedId);
+  const firstChecking =
+    others.find((a) => a.type === "current") ??
+    others.find((a) => a.type !== "credit_card") ??
+    others[0];
+  const firstCredit =
+    others.find((a) => a.type === "credit_card") ?? others[0];
+
+  if (alert.parsed_type === "income") {
+    return {
+      fromAccountId: firstChecking?.id ?? "",
+      toAccountId: linkedId,
+    };
+  }
+  const prefersCreditTarget =
+    linkedAcc?.type !== "credit_card" &&
+    (alert.txn_type === "card_repayment" || isLikelyTransferAlert(alert));
+  return {
+    fromAccountId: linkedId,
+    toAccountId: (prefersCreditTarget ? firstCredit : others[0])?.id ?? "",
+  };
+}
+
+/** Pick smart default `From -> To` accounts when converting an existing ledger transaction to a transfer. */
+export function suggestTransferAccountsForTransaction(
+  tx: Pick<Transaction, "type" | "account_id" | "payee" | "notes">,
+  ledger: Ledger,
+): { fromAccountId: string; toAccountId: string } {
+  const linkedId = ledger.accounts.some((a) => a.id === tx.account_id)
+    ? tx.account_id
+    : (ledger.accounts[0]?.id ?? "");
+  const linkedAcc = ledger.accounts.find((a) => a.id === linkedId);
+  const others = ledger.accounts.filter((a) => a.id !== linkedId);
+  const firstChecking =
+    others.find((a) => a.type === "current") ??
+    others.find((a) => a.type !== "credit_card") ??
+    others[0];
+  const firstCredit =
+    others.find((a) => a.type === "credit_card") ?? others[0];
+
+  if (tx.type === "income") {
+    return {
+      fromAccountId: firstChecking?.id ?? "",
+      toAccountId: linkedId,
+    };
+  }
+  const prefersCreditTarget =
+    linkedAcc?.type !== "credit_card" &&
+    isLikelyTransferText(`${tx.payee || ""} ${tx.notes || ""}`);
+  return {
+    fromAccountId: linkedId,
+    toAccountId: (prefersCreditTarget ? firstCredit : others[0])?.id ?? "",
+  };
 }
 
 export function suggestCategoryForAlert(
@@ -280,7 +376,7 @@ export function alertToImportTransaction(
   overrides: AlertDraftOverrides = {},
   suggest?: (merchant: string | null, amountAed: number) => UserSuggestion,
 ): ImportTransaction {
-  const type =
+  const type: Kind =
     overrides.type ??
     (alert.parsed_type === "income" ? "income" : "expense");
   const linkedAccountId =
@@ -288,21 +384,44 @@ export function alertToImportTransaction(
     ledger.accounts.some((a) => a.id === alert.account_id)
       ? alert.account_id
       : "";
-  const account_id =
-    overrides.account_id ||
-    linkedAccountId ||
-    matchAccountHint(alert.account_hint, ledger.accounts);
+
+  let account_id: string;
+  let to_account_id: string | null = null;
+  if (type === "transfer") {
+    const transferDefaults = suggestTransferAccountsForAlert(alert, ledger);
+    account_id = overrides.account_id || transferDefaults.fromAccountId;
+    to_account_id =
+      overrides.to_account_id !== undefined
+        ? overrides.to_account_id
+        : transferDefaults.toAccountId || null;
+  } else {
+    account_id =
+      overrides.account_id ||
+      linkedAccountId ||
+      matchAccountHint(alert.account_hint, ledger.accounts);
+  }
+
   const amount =
     overrides.amount !== undefined ? overrides.amount : alert.parsed_amount;
   const date = overrides.date || alert.parsed_date || uaeToday();
 
-  const suggested = suggestCategoryForAlert(alert, ledger, suggest);
+  const suggested =
+    type === "transfer"
+      ? {
+          category_id: null,
+          payee: alert.parsed_payee || "",
+          tags: [] as string[],
+          suggestion: null,
+        }
+      : suggestCategoryForAlert(alert, ledger, suggest);
   const category_id =
-    type === "income"
-      ? (overrides.category_id ?? null)
-      : overrides.category_id !== undefined
-        ? overrides.category_id
-        : suggested.category_id;
+    type === "transfer"
+      ? null
+      : type === "income"
+        ? (overrides.category_id ?? null)
+        : overrides.category_id !== undefined
+          ? overrides.category_id
+          : suggested.category_id;
   const payee = (overrides.payee ?? suggested.payee ?? "").trim();
   const notes = (overrides.notes ?? alert.parsed_notes ?? "").trim();
 
@@ -313,7 +432,10 @@ export function alertToImportTransaction(
   const tx: ImportTransaction = {
     date,
     account_id,
-    to_account_id: null,
+    to_account_id,
+    ...(type === "transfer" && overrides.to_amount !== undefined
+      ? { to_amount: overrides.to_amount }
+      : {}),
     category_id,
     type,
     amount,

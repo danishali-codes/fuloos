@@ -13,6 +13,7 @@ import {
   type CaptureTokenInfo,
   type CapturedAlert,
   type Category,
+  type EncryptedSmsClusterRecord,
   type GoalContribution,
   type Household,
   type HouseholdMember,
@@ -26,6 +27,7 @@ import {
   type UserSettings,
 } from "./domain.ts";
 import type { NetWorthItem, NetWorthSnapshot } from "./netWorth.ts";
+import type { LearnedTemplate } from "./sms/types.ts";
 import {
   BackendError,
   IMPORT_BATCH_SIZE,
@@ -1722,6 +1724,68 @@ export class SupabaseBackend implements FuloosBackend {
     return this.save("captured_alerts", alert);
   }
 
+  async createCapturedAlertsMany(
+    alerts: Omit<CapturedAlert, "id">[],
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<CapturedAlert[]> {
+    const session = this.session;
+    if (!session) throw new Error("Please sign in.");
+    if (!alerts.length) return [];
+
+    const created: CapturedAlert[] = [];
+    for (let offset = 0; offset < alerts.length; offset += IMPORT_BATCH_SIZE) {
+      const chunk = alerts.slice(offset, offset + IMPORT_BATCH_SIZE);
+      const prepared = chunk.map((item) =>
+        this.prepareBody(
+          "captured_alerts",
+          item as unknown as Record<string, unknown>,
+          session.user.id,
+        ),
+      );
+      const hasSmsHashes = chunk.every((a) => Boolean(a.sms_hash?.trim()));
+      let res = hasSmsHashes
+        ? await this.client
+            .from("fuloos_captured_alerts")
+            .upsert(prepared, {
+              onConflict: "user_id,sms_hash",
+              ignoreDuplicates: true,
+            })
+            .select("*")
+        : await this.client
+            .from("fuloos_captured_alerts")
+            .insert(prepared)
+            .select("*");
+
+      // Graceful fallback if the server hasn't applied the sms_hash unique index yet
+      if (res.error && hasSmsHashes && /sms_hash|conflict|column/i.test(res.error.message || "")) {
+        const stripped = prepared.map((row) => {
+          const copy = { ...row };
+          delete copy.sms_hash;
+          delete copy.batch_id;
+          delete copy.merchant_key;
+          delete copy.txn_type;
+          return copy;
+        });
+        res = await this.client
+          .from("fuloos_captured_alerts")
+          .insert(stripped)
+          .select("*");
+      }
+      if (res.error) {
+        throw this.toError(res.error, res.status, {
+          table: "captured_alerts",
+          batch: true,
+        });
+      }
+      const rows = Array.isArray(res.data) ? (res.data as CapturedAlert[]) : [];
+      for (const r of rows) {
+        created.push(normalizeRecord("captured_alerts", r));
+      }
+      onProgress?.(Math.min(offset + chunk.length, alerts.length), alerts.length);
+    }
+    return created;
+  }
+
   async updateCapturedAlertStatus(
     id: string,
     status: CaptureAlertStatus,
@@ -1730,9 +1794,199 @@ export class SupabaseBackend implements FuloosBackend {
     return this.save("captured_alerts", { status }, id);
   }
 
+  async updateCapturedAlertsStatusMany(
+    ids: string[],
+    status: CaptureAlertStatus,
+  ): Promise<void> {
+    if (!this.session) throw new Error("Please sign in.");
+    if (!ids.length) return;
+    for (let offset = 0; offset < ids.length; offset += IMPORT_BATCH_SIZE) {
+      const chunk = ids.slice(offset, offset + IMPORT_BATCH_SIZE);
+      const { error, status: httpStatus } = await this.client
+        .from("fuloos_captured_alerts")
+        .update({ status })
+        .in("id", chunk);
+      if (error) {
+        throw this.toError(error, httpStatus, {
+          table: "captured_alerts",
+          batch: true,
+        });
+      }
+    }
+  }
+
   async deleteCapturedAlert(id: string): Promise<void> {
     if (!this.session) throw new Error("Please sign in.");
     return this.remove("captured_alerts", id);
+  }
+
+  async loadLearnedTemplates(): Promise<{
+    templates: LearnedTemplate[];
+    supported: boolean;
+  }> {
+    if (!this.session) throw new Error("Please sign in.");
+    const { data, error, status } = await this.client
+      .from("fuloos_learned_templates")
+      .select("*")
+      .order("hits", { ascending: false });
+    if (error) {
+      const mapped = this.toError(error, status);
+      if (mapped instanceof MissingCollectionError) {
+        return { templates: [], supported: false };
+      }
+      throw mapped;
+    }
+    const rows = Array.isArray(data) ? data : [];
+    const templates: LearnedTemplate[] = rows
+      .filter((r) => r && typeof r.id === "string" && r.pattern)
+      .map((r) => ({
+        template_version: 1 as const,
+        id: String(r.id),
+        sender_norm: String(r.sender_norm ?? ""),
+        skeleton_hash: String(r.skeleton_hash ?? ""),
+        pattern: r.pattern as LearnedTemplate["pattern"],
+        field_map: (r.field_map ?? {}) as Record<string, string>,
+        direction: r.direction === "credit" ? "credit" : "debit",
+        txn_type: (r.txn_type ?? "other") as LearnedTemplate["txn_type"],
+        bank_id: r.bank_id ? String(r.bank_id) : null,
+        created_at: String(r.created_at ?? new Date().toISOString()),
+        hits: Number(r.hits ?? 0),
+        last_hit_at: r.last_hit_at ? String(r.last_hit_at) : null,
+      }));
+    return { templates, supported: true };
+  }
+
+  async upsertLearnedTemplate(
+    template: LearnedTemplate,
+  ): Promise<LearnedTemplate> {
+    const session = this.session;
+    if (!session) throw new Error("Please sign in.");
+    const row = {
+      id: template.id,
+      user_id: session.user.id,
+      template_version: template.template_version ?? 1,
+      sender_norm: template.sender_norm,
+      skeleton_hash: template.skeleton_hash,
+      pattern: template.pattern,
+      field_map: template.field_map,
+      direction: template.direction,
+      txn_type: template.txn_type,
+      bank_id: template.bank_id ?? null,
+      created_at: template.created_at,
+      hits: template.hits ?? 0,
+      last_hit_at: template.last_hit_at ?? null,
+      updated_at: new Date().toISOString(),
+    };
+    const { error, status } = await this.client
+      .from("fuloos_learned_templates")
+      .upsert(row, { onConflict: "user_id,id" });
+    if (error) {
+      throw this.toError(error, status);
+    }
+    return template;
+  }
+
+  async deleteLearnedTemplateRemote(id: string): Promise<void> {
+    const session = this.session;
+    if (!session) throw new Error("Please sign in.");
+    const { error, status } = await this.client
+      .from("fuloos_learned_templates")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", session.user.id);
+    if (error) {
+      const mapped = this.toError(error, status);
+      if (mapped instanceof MissingCollectionError) return;
+      throw mapped;
+    }
+  }
+
+  async loadEncryptedSmsClusters(): Promise<{
+    clusters: EncryptedSmsClusterRecord[];
+    supported: boolean;
+  }> {
+    if (!this.session) throw new Error("Please sign in.");
+    const nowIso = new Date().toISOString();
+    const { data, error, status } = await this.client
+      .from("fuloos_encrypted_sms_clusters")
+      .select("*")
+      .gt("expires_at", nowIso)
+      .order("message_count", { ascending: false });
+    if (error) {
+      const mapped = this.toError(error, status);
+      if (mapped instanceof MissingCollectionError) {
+        return { clusters: [], supported: false };
+      }
+      throw mapped;
+    }
+    const rows = Array.isArray(data) ? data : [];
+    const clusters: EncryptedSmsClusterRecord[] = rows.map((r) => ({
+      id: String(r.id ?? ""),
+      cluster_hash: String(r.cluster_hash ?? ""),
+      sender_norm: String(r.sender_norm ?? ""),
+      message_count: Math.max(1, Math.trunc(Number(r.message_count ?? 1))),
+      salt_b64: String(r.salt_b64 ?? ""),
+      iv_b64: String(r.iv_b64 ?? ""),
+      ciphertext_b64: String(r.ciphertext_b64 ?? ""),
+      created_at: r.created_at ? String(r.created_at) : undefined,
+      expires_at: r.expires_at ? String(r.expires_at) : undefined,
+    }));
+    return { clusters, supported: true };
+  }
+
+  async upsertEncryptedSmsClusters(
+    clusters: Omit<EncryptedSmsClusterRecord, "id">[],
+  ): Promise<EncryptedSmsClusterRecord[]> {
+    const session = this.session;
+    if (!session) throw new Error("Please sign in.");
+    if (!clusters.length) return [];
+    const defaultExpires = new Date(
+      Date.now() + 7 * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    const rows = clusters.map((c) => ({
+      user_id: session.user.id,
+      cluster_hash: c.cluster_hash,
+      sender_norm: c.sender_norm,
+      message_count: Math.max(1, Math.trunc(c.message_count)),
+      salt_b64: c.salt_b64,
+      iv_b64: c.iv_b64,
+      ciphertext_b64: c.ciphertext_b64,
+      expires_at: c.expires_at ?? defaultExpires,
+    }));
+    const { data, error, status } = await this.client
+      .from("fuloos_encrypted_sms_clusters")
+      .upsert(rows, { onConflict: "user_id,cluster_hash" })
+      .select("*");
+    if (error) {
+      throw this.toError(error, status);
+    }
+    const out = Array.isArray(data) ? data : [];
+    return out.map((r) => ({
+      id: String(r.id ?? ""),
+      cluster_hash: String(r.cluster_hash ?? ""),
+      sender_norm: String(r.sender_norm ?? ""),
+      message_count: Math.max(1, Math.trunc(Number(r.message_count ?? 1))),
+      salt_b64: String(r.salt_b64 ?? ""),
+      iv_b64: String(r.iv_b64 ?? ""),
+      ciphertext_b64: String(r.ciphertext_b64 ?? ""),
+      created_at: r.created_at ? String(r.created_at) : undefined,
+      expires_at: r.expires_at ? String(r.expires_at) : undefined,
+    }));
+  }
+
+  async deleteEncryptedSmsCluster(id: string): Promise<void> {
+    const session = this.session;
+    if (!session) throw new Error("Please sign in.");
+    const { error, status } = await this.client
+      .from("fuloos_encrypted_sms_clusters")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", session.user.id);
+    if (error) {
+      const mapped = this.toError(error, status);
+      if (mapped instanceof MissingCollectionError) return;
+      throw mapped;
+    }
   }
 
   async loadHouseholds(): Promise<{
