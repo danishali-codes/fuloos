@@ -7,6 +7,29 @@ import { translateText as uiText, useLocale } from "../i18n";
 import type { PendingMfaChallenge } from "../Auth";
 import { useThemeMode } from "./useThemeMode";
 
+function GoogleLogo() {
+  return (
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58V6.62H1.29a12 12 0 0 0 0 10.76l3.99-3.09Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.09c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  );
+}
+
 export function MobileAuth({
   onDemo,
   externalError,
@@ -244,7 +267,9 @@ export function MobileAuth({
     setError("");
     setNotice("");
     if (!backend) {
-      setError("Live authentication is not connected yet. Explore the demo below.");
+      setError(
+        "Live authentication is not connected yet. Explore the demo below.",
+      );
       return;
     }
     setBusy(true);
@@ -284,14 +309,18 @@ export function MobileAuth({
   }
 
   const activeError = error || externalError;
+  const googleLabel = busy
+    ? t("auth.pleaseWait")
+    : signup
+      ? uiText("Sign up with Google")
+      : t("auth.continueGoogle");
 
   return (
     <div className="m-auth">
       <div className="m-auth-glow" aria-hidden />
 
-      {/* Top utility row */}
       <div className="m-auth-topbar">
-        <span className="m-auth-badge">{t("brand.name")}</span>
+        <span className="m-auth-badge">{t("brand.name").toLowerCase()}</span>
         <div className="m-auth-utils">
           <button
             type="button"
@@ -309,16 +338,15 @@ export function MobileAuth({
               theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
             }
           >
-            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
           </button>
         </div>
       </div>
 
-      {/* Centered brand + focused form (no marketing hero, zero scroll) */}
       <div className="m-auth-center">
         <div className="m-auth-brand">
           <div className="m-auth-logo" aria-hidden>
-            <Leaf size={30} />
+            <Leaf size={26} />
           </div>
           <div className="m-auth-wordmark">
             {t("brand.name").toLowerCase()}
@@ -375,7 +403,7 @@ export function MobileAuth({
 
             <button className="m-primary-btn" type="submit" disabled={busy}>
               {busy ? uiText("Verifying…") : uiText("Verify and sign in")}
-              <ArrowRight size={17} className="rtl-flip" />
+              <ArrowRight size={16} className="rtl-flip" />
             </button>
 
             <div className="m-auth-aux">
@@ -440,7 +468,6 @@ export function MobileAuth({
 
             <button className="m-primary-btn" type="submit" disabled={busy}>
               {busy ? uiText("Sending…") : uiText("Send reset email")}
-              <ArrowRight size={17} className="rtl-flip" />
             </button>
 
             <div className="m-auth-aux">
@@ -651,7 +678,7 @@ export function MobileAuth({
                     }
                     onClick={() => setShowPassword((v) => !v)}
                   >
-                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
               </div>
@@ -685,32 +712,8 @@ export function MobileAuth({
                   disabled={busy || !googleAvailable}
                   onClick={googleSignIn}
                 >
-                  <svg
-                    aria-hidden="true"
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      fill="#4285F4"
-                      d="M21.6 12.2c0-.7-.1-1.4-.2-2.1H12v4h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.8 3-4.3 3-7.4Z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 22c2.7 0 5-.9 6.6-2.4L15.4 17c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M6.4 13.9a6 6 0 0 1 0-3.8V7.5H3.1a10 10 0 0 0 0 9l3.3-2.6Z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 6c1.5 0 2.8.5 3.8 1.5l2.8-2.8A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.9 5.5l3.3 2.6A6 6 0 0 1 12 6Z"
-                    />
-                  </svg>
-                  <span>
-                    {busy ? t("auth.pleaseWait") : t("auth.continueGoogle")}
-                  </span>
+                  <GoogleLogo />
+                  <span>{googleLabel}</span>
                 </button>
               </>
             )}
@@ -718,7 +721,6 @@ export function MobileAuth({
         )}
       </div>
 
-      {/* Compact footer demo action */}
       <div className="m-auth-footer">
         <button type="button" className="m-demo-pill" onClick={onDemo}>
           <span>{t("auth.exploreDemo")}</span>

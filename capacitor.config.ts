@@ -9,11 +9,11 @@ const config: CapacitorConfig = {
     iosScheme: "https",
   },
   android: {
-    backgroundColor: "#f5f7f3",
+    backgroundColor: "#f4f6f5",
     allowMixedContent: false,
   },
   ios: {
-    backgroundColor: "#f5f7f3",
+    backgroundColor: "#f4f6f5",
     contentInset: "automatic",
     scheme: "Fuloos",
   },
@@ -21,7 +21,7 @@ const config: CapacitorConfig = {
     StatusBar: {
       overlaysWebView: false,
       style: "LIGHT",
-      backgroundColor: "#f5f7f3",
+      backgroundColor: "#f4f6f5",
     },
   },
 };

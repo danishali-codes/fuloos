@@ -497,7 +497,7 @@ export function MobileQuickAddSheet({
                   style={
                     selected
                       ? {
-                          background: acc.color || "var(--m-brand)",
+                          background: acc.color || "var(--m-accent)",
                           color: "#ffffff",
                           borderColor: "transparent",
                         }
@@ -560,8 +560,8 @@ export function MobileQuickAddSheet({
                 style={
                   !categoryId
                     ? {
-                        background: "var(--m-brand)",
-                        color: "var(--m-brand-on)",
+                        background: "var(--m-accent)",
+                        color: "var(--m-accent-on)",
                         borderColor: "transparent",
                       }
                     : undefined
@@ -580,7 +580,7 @@ export function MobileQuickAddSheet({
                     style={
                       selected
                         ? {
-                            background: cat.color || "var(--m-brand)",
+                            background: cat.color || "var(--m-accent)",
                             color: "#ffffff",
                             borderColor: "transparent",
                           }

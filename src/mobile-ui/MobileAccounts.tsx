@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import {
+  ArrowLeft,
   MessageSquareText,
   Pencil,
   Plus,
@@ -20,7 +21,6 @@ import {
 } from "../domain";
 import { translateText as uiText } from "../i18n";
 import type { SmsAccountLink } from "../mobile/smsLinks";
-import { lightenHex } from "./isMobileApkMode";
 
 function accountTypeLabel(type: Account["type"]): string {
   switch (type) {
@@ -43,6 +43,7 @@ export function MobileAccounts({
   net,
   hidden,
   smsLinks,
+  onBack,
   onAddAccount,
   onEditAccount,
   onDeleteAccount,
@@ -54,6 +55,7 @@ export function MobileAccounts({
   net: number;
   hidden: boolean;
   smsLinks: SmsAccountLink[];
+  onBack: () => void;
   onAddAccount: () => void;
   onEditAccount: (acc: Account) => void;
   onDeleteAccount: (acc: Account) => void;
@@ -93,46 +95,41 @@ export function MobileAccounts({
 
   const fmt = (minorVal: number, curr = repCurr) =>
     hidden ? "••••••" : money(minorVal, curr);
-  const activeSmsCount = smsLinks.filter((l) => l.enabled).length;
 
   return (
     <div className="m-page">
-      {/* Header */}
       <div className="m-page-head">
-        <div>
-          <h1 className="m-page-title">{uiText("Accounts")}</h1>
-          <div className="m-page-sub m-num">
-            {uiText("Total")} {fmt(net, repCurr)}
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <button
+            type="button"
+            className="m-icon-circle"
+            aria-label={uiText("Back")}
+            onClick={onBack}
+          >
+            <ArrowLeft size={16} className="rtl-flip" />
+          </button>
+          <div>
+            <h1 className="m-page-title">{uiText("Accounts")}</h1>
+            <div className="m-page-sub m-num">
+              {uiText("Net")} {fmt(net, repCurr)}
+            </div>
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <button
-            type="button"
-            className="m-pill-btn is-soft"
-            onClick={() => onOpenSmsAutoCapture()}
-          >
-            <MessageSquareText size={14} />
-            <span>
-              {activeSmsCount > 0 ? `${activeSmsCount} SMS` : "SMS"}
-            </span>
-          </button>
-          <button
-            type="button"
-            className="m-pill-btn is-brand"
-            onClick={onAddAccount}
-          >
-            <Plus size={14} />
-            <span>{uiText("New")}</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          className="m-pill-btn is-brand"
+          onClick={onAddAccount}
+        >
+          <Plus size={14} /> {uiText("New")}
+        </button>
       </div>
 
       {ledger.accounts.length === 0 ? (
         <div className="m-empty">
-          <div style={{ fontSize: 15, fontWeight: 800, color: "var(--m-text)" }}>
+          <div style={{ fontSize: 14, fontWeight: 800, color: "var(--m-text)" }}>
             {uiText("No accounts yet")}
           </div>
-          <div style={{ fontSize: 12.5 }}>
+          <div style={{ fontSize: 12 }}>
             {uiText("Add your bank accounts, credit cards, or cash wallets.")}
           </div>
           <button
@@ -144,16 +141,15 @@ export function MobileAccounts({
           </button>
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {ledger.accounts.map((acc) => {
             const bal = balance(acc, ledger.transactions);
             const accCurr = accountCurrency(acc);
-            const baseColor = acc.color || "#1b5a45";
-            const endColor = lightenHex(baseColor, 20);
+            const accentColor = acc.color || "var(--m-accent)";
             const accLinks = linksByAccount.get(acc.id) ?? [];
             const firstLink = accLinks[0];
             const smsLabel = firstLink
-              ? `${firstLink.senders[0] ?? "SMS"}${firstLink.card_last4 ? ` · ••${firstLink.card_last4}` : ""}`
+              ? `${firstLink.senders[0] ?? "SMS"}${firstLink.card_last4 ? ` ••${firstLink.card_last4}` : ""}`
               : null;
 
             const isCredit = acc.type === "credit_card";
@@ -169,71 +165,89 @@ export function MobileAccounts({
               <button
                 key={acc.id}
                 type="button"
-                className="m-account-card"
-                style={{
-                  background: `linear-gradient(135deg, ${baseColor}, ${endColor})`,
-                }}
+                className="m-acc-matte"
                 onClick={() => setSelectedAcc(acc)}
               >
-                <div className="m-account-orb" aria-hidden />
-                <div className="m-account-top">
-                  <div>
-                    <div className="m-account-type">
+                <div
+                  className="m-acc-stripe"
+                  style={{ background: accentColor }}
+                  aria-hidden
+                />
+
+                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                        textTransform: "uppercase",
+                        letterSpacing: "0.05em",
+                        color: "var(--m-muted)",
+                      }}
+                    >
                       {acc.emoji ? `${acc.emoji} ` : ""}
                       {accountTypeLabel(acc.type)} · {accCurr}
                     </div>
-                    <div className="m-account-name">{acc.name}</div>
+                    <div style={{ fontSize: 15, fontWeight: 800, marginTop: 2 }}>
+                      {acc.name}
+                    </div>
                   </div>
                   {smsLabel ? (
-                    <span className="m-account-sms-pill">
-                      <MessageSquareText size={11} />
-                      <span>{smsLabel}</span>
-                    </span>
+                    <span className="m-mini-tag">{smsLabel}</span>
                   ) : (
-                    <span className="m-account-sms-pill is-manual">
+                    <span
+                      className="m-mini-tag"
+                      style={{ background: "var(--m-surface-2)", color: "var(--m-muted)" }}
+                    >
                       {uiText("Manual")}
                     </span>
                   )}
                 </div>
 
-                <div className="m-account-bal m-num">{fmt(bal, accCurr)}</div>
-
-                {cardSummary && cardSummary.creditLimitFils > 0 ? (
-                  <div className="m-account-util">
-                    <div className="m-account-util-row">
-                      <span>
-                        {uiText("Used")} · {Math.round(cardSummary.utilizationPct)}%{" "}
-                        {uiText("of")} {fmt(cardSummary.creditLimitFils, accCurr)}
-                      </span>
-                      {acc.payment_due_day && (
-                        <strong>
-                          {uiText("Due")} {acc.payment_due_day}
-                        </strong>
-                      )}
+                <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+                  <div className="m-num" style={{ fontSize: 23, fontWeight: 800 }}>
+                    {fmt(bal, accCurr)}
+                  </div>
+                  {!isCredit && (
+                    <div className="m-num" style={{ fontSize: 11.5, color: "var(--m-text-2)" }}>
+                      <span style={{ color: "var(--m-accent)", fontWeight: 700 }}>
+                        {hidden ? "••" : `+${money(flow.inflow, accCurr)}`}
+                      </span>{" "}
+                      /{" "}
+                      <span>{hidden ? "••" : `−${money(flow.outflow, accCurr)}`}</span>
                     </div>
-                    <div className="m-account-util-track">
+                  )}
+                </div>
+
+                {cardSummary && cardSummary.creditLimitFils > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                    <div className="m-bar-track" style={{ height: 5 }}>
                       <div
-                        className="m-account-util-fill"
+                        className="m-bar-fill"
                         style={{
                           width: `${Math.min(100, cardSummary.utilizationPct)}%`,
+                          background: accentColor,
                         }}
                       />
                     </div>
-                  </div>
-                ) : (
-                  <div className="m-account-foot">
-                    <span>
-                      {uiText("In")}:{" "}
-                      <strong className="m-num">
-                        {hidden ? "••••" : `+${money(flow.inflow, accCurr)}`}
-                      </strong>
-                    </span>
-                    <span>
-                      {uiText("Out")}:{" "}
-                      <strong className="m-num">
-                        {hidden ? "••••" : `−${money(flow.outflow, accCurr)}`}
-                      </strong>
-                    </span>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        fontSize: 11,
+                        color: "var(--m-muted)",
+                      }}
+                    >
+                      <span className="m-num">
+                        {Math.round(cardSummary.utilizationPct)}% {uiText("of")}{" "}
+                        {fmt(cardSummary.creditLimitFils, accCurr)}
+                      </span>
+                      {acc.payment_due_day && (
+                        <span>
+                          {uiText("Due")} {acc.payment_due_day}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 )}
               </button>
@@ -242,7 +256,6 @@ export function MobileAccounts({
         </div>
       )}
 
-      {/* Account Action Bottom Sheet */}
       {selectedAcc && (
         <div
           className="m-sheet-backdrop"
@@ -257,21 +270,12 @@ export function MobileAccounts({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="m-sheet-handle" aria-hidden />
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <div>
-                <div style={{ fontSize: 17, fontWeight: 800 }}>
+                <div style={{ fontSize: 16, fontWeight: 800 }}>
                   {selectedAcc.name}
                 </div>
-                <div
-                  className="m-num"
-                  style={{ fontSize: 13, color: "var(--m-muted)" }}
-                >
+                <div className="m-num" style={{ fontSize: 12.5, color: "var(--m-muted)" }}>
                   {accountTypeLabel(selectedAcc.type)} ·{" "}
                   {fmt(
                     balance(selectedAcc, ledger.transactions),
@@ -289,7 +293,7 @@ export function MobileAccounts({
               </button>
             </div>
 
-            <div className="m-card m-pref-list">
+            <div className="m-list-card">
               <button
                 type="button"
                 className="m-pref-row"
@@ -300,7 +304,7 @@ export function MobileAccounts({
                 }}
               >
                 <span className="m-pref-left">
-                  <ReceiptText size={17} /> {uiText("View Activity")}
+                  <ReceiptText size={16} /> {uiText("View Activity")}
                 </span>
               </button>
               <button
@@ -313,7 +317,7 @@ export function MobileAccounts({
                 }}
               >
                 <span className="m-pref-left">
-                  <MessageSquareText size={17} /> {uiText("SMS Auto-Capture & Backfill")}
+                  <MessageSquareText size={16} /> {uiText("SMS Auto-Capture & Backfill")}
                 </span>
               </button>
               <button
@@ -326,7 +330,7 @@ export function MobileAccounts({
                 }}
               >
                 <span className="m-pref-left">
-                  <Pencil size={17} /> {uiText("Edit Account")}
+                  <Pencil size={16} /> {uiText("Edit Account")}
                 </span>
               </button>
               <button
@@ -339,7 +343,7 @@ export function MobileAccounts({
                 }}
               >
                 <span className="m-pref-left">
-                  <Trash2 size={17} /> {uiText("Delete Account")}
+                  <Trash2 size={16} /> {uiText("Delete Account")}
                 </span>
               </button>
             </div>
