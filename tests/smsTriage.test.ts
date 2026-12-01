@@ -167,3 +167,15 @@ test("20261201000000_sms_triage_and_e2e_sync.sql enforces sms_hash idempotency a
   assert.match(sql, /fuloos_encrypted_sms_clusters enable row level security/i);
   assert.match(sql, /auth\.uid\(\)\s*=\s*user_id/i);
 });
+
+test("full backup export & parseAndValidateBackup accept sms_native staged alerts with triage/FX metadata", async () => {
+  const { createBackup, parseAndValidateBackup, serializeBackup } =
+    await import("../src/backup.ts");
+  const ledger = demoLedger();
+  const json = serializeBackup(createBackup(ledger, []));
+  const parsed = parseAndValidateBackup(json);
+  assert.equal(
+    parsed.preview.counts.capturedAlerts,
+    ledger.captured_alerts?.length ?? 0,
+  );
+});
