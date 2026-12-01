@@ -399,15 +399,18 @@ export function parseSmsV1(text: string, ctx: ParseContext): ParsedSmsV1 {
   const receivedDate = receivedIsoDate(ctx.received_at);
 
   // Fast-path non-transaction classification before transaction templates:
-  // OTP, declined, and promotional messages must never be parsed as transactions.
-  if (COMMON_OTP_RE.test(norm)) {
-    return makeNonTx("otp", rawText, ctx, bank, receivedDate, "common:otp", 0.95);
-  }
-  if (COMMON_DECLINED_RE.test(norm)) {
-    return makeNonTx("declined", rawText, ctx, bank, receivedDate, "common:declined", 0.95);
-  }
-  if (isPromoSms(norm)) {
-    return makeNonTx("promo", rawText, ctx, bank, receivedDate, "common:promo", 0.9);
+  // OTP, declined, and promotional messages must never be parsed as transactions
+  // unless the user explicitly rescues the message from the skip breakdown.
+  if (!ctx.ignore_non_tx_filters) {
+    if (COMMON_OTP_RE.test(norm)) {
+      return makeNonTx("otp", rawText, ctx, bank, receivedDate, "common:otp", 0.95);
+    }
+    if (COMMON_DECLINED_RE.test(norm)) {
+      return makeNonTx("declined", rawText, ctx, bank, receivedDate, "common:declined", 0.95);
+    }
+    if (isPromoSms(norm)) {
+      return makeNonTx("promo", rawText, ctx, bank, receivedDate, "common:promo", 0.9);
+    }
   }
 
   // Layer 1: Learned templates (Phase 3)
