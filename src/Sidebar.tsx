@@ -1,4 +1,5 @@
 import {
+  Inbox,
   Landmark,
   LayoutDashboard,
   Leaf,
@@ -18,6 +19,7 @@ import { useLocale, type TranslationKey } from "./i18n";
 const NAV_ITEMS = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Transactions", icon: ReceiptText },
+  { name: "Inbox", icon: Inbox },
   { name: "Recurring", icon: Repeat },
   { name: "Budgets", icon: PiggyBank },
   { name: "Goals", icon: Target },
@@ -31,6 +33,7 @@ export function Sidebar({
   page,
   demo,
   session,
+  inboxCount = 0,
   onNavigate,
   onOpenSettings,
   onSignOutDemo,
@@ -38,6 +41,7 @@ export function Sidebar({
   page: string;
   demo: boolean;
   session: Session | null;
+  inboxCount?: number;
   onNavigate: (page: string) => void;
   onOpenSettings: () => void;
   onSignOutDemo: (empty: Ledger) => void;
@@ -68,7 +72,25 @@ export function Sidebar({
           >
             <Icon size={19} />
             {t(`nav.${name}` as TranslationKey)}
-            {page === name && <span className="nav-dot" />}
+            {name === "Inbox" && inboxCount > 0 && (
+              <span
+                style={{
+                  marginLeft: "auto",
+                  fontSize: "0.72rem",
+                  fontWeight: 700,
+                  padding: "1px 7px",
+                  borderRadius: "999px",
+                  background: "var(--accent, #059669)",
+                  color: "#fff",
+                }}
+              >
+                {inboxCount}
+              </span>
+            )}
+            {page === name && name !== "Inbox" && <span className="nav-dot" />}
+            {page === name && name === "Inbox" && inboxCount === 0 && (
+              <span className="nav-dot" />
+            )}
           </button>
         ))}
       </nav>

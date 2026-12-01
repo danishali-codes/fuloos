@@ -5,6 +5,7 @@ import {
   Check,
   CreditCard,
   History,
+  Inbox,
   Link2,
   MessageSquareText,
   Plus,
@@ -12,12 +13,14 @@ import {
   ShieldCheck,
   Smartphone,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import type { ImportTransaction } from "./csv";
 import {
   errorMessage,
   money,
+  type CapturedAlert,
   type Ledger,
 } from "./domain";
 import { translateText as uiText } from "./i18n";
@@ -30,6 +33,9 @@ import {
 } from "./ledger/learning";
 import type { LearningStore } from "./ledger/learningStore";
 import { ALL_SMS_BANKS } from "./sms/bankTemplates";
+import { clusterUnparsedSms } from "./sms/cluster";
+import type { LearnedTemplate } from "./sms/types";
+import { buildAlertDraftsFromDecisions } from "./triageInbox";
 import {
   platformBridge,
   type SmsPermissionStatus,
@@ -67,9 +73,13 @@ export function SmsAutoCaptureModal({
   owner,
   learning,
   links,
+  learnedTemplates = [],
   initialAccountId,
   onLinksChange,
   onImportTransactions,
+  onStageToInbox,
+  onOpenTriageInbox,
+  onUnparsedAdded,
   onOpenCaptureAlerts,
   onClose,
 }: {
@@ -78,6 +88,7 @@ export function SmsAutoCaptureModal({
   owner: string;
   learning: LearningStore;
   links: SmsAccountLink[];
+  learnedTemplates?: LearnedTemplate[];
   initialAccountId?: string;
   onLinksChange: (next: SmsAccountLink[]) => Promise<void>;
   onImportTransactions: (
@@ -86,6 +97,12 @@ export function SmsAutoCaptureModal({
     source?: string,
     onSaved?: (n: number) => void,
   ) => Promise<void>;
+  onStageToInbox?: (
+    drafts: Omit<CapturedAlert, "id">[],
+    onProgress?: (done: number, total: number) => void,
+  ) => Promise<number>;
+  onOpenTriageInbox?: () => void;
+  onUnparsedAdded?: () => void;
   onOpenCaptureAlerts: () => void;
   onClose: () => void;
 }) {
@@ -126,6 +143,11 @@ export function SmsAutoCaptureModal({
   // Backfill state
   const [backfillLink, setBackfillLink] = useState<SmsAccountLink | null>(null);
   const [backfillScanning, setBackfillScanning] = useState(false);
+  const [backfillScannedCount, setBackfillScannedCount] = useState(0);
+  const [backfillUnparsedSummary, setBackfillUnparsedSummary] = useState<{
+    messages: number;
+    clusters: number;
+  } | null>(null);
   const [backfillSummary, setBackfillSummary] =
     useState<BackfillSummary | null>(null);
   const [backfillAllDecisions, setBackfillAllDecisions] = useState<
@@ -331,6 +353,8 @@ export function SmsAutoCaptureModal({
     setBackfillLink(targetLink);
     setView("backfill");
     setBackfillScanning(true);
+    setBackfillScannedCount(0);
+    setBackfillUnparsedSummary(null);
     setBackfillSummary(null);
     setGroupCategories({});
     setError("");
@@ -348,6 +372,7 @@ export function SmsAutoCaptureModal({
           demoFallback: demo,
         });
         allMessages.push(...page.messages);
+        setBackfillScannedCount(allMessages.length);
         if (!page.hasMore || page.messages.length === 0) break;
         offset += page.messages.length;
         if (offset >= 25000) break;
@@ -363,6 +388,7 @@ export function SmsAutoCaptureModal({
           name: a.name,
           type: a.type,
           opening_date: a.opening_date,
+          currency: a.currency,
         })),
         categories: ledger.categories.map((c) => ({
           id: c.id,
@@ -380,13 +406,40 @@ export function SmsAutoCaptureModal({
           ledger.captured_alerts ?? [],
           targetLink.account_id,
         ),
+        learnedTemplates,
       };
 
       const prepared = prepareEngineState(ctx);
+      const bodyByHash = new Map<string, string>();
       const decisions = allMessages
-        .map((m) => processSingleSms(m, ctx, prepared))
+        .map((m) => {
+          const d = processSingleSms(m, ctx, prepared);
+          if (d.action === "unparsed" && d.smsHash && m.body) {
+            bodyByHash.set(d.smsHash, m.body);
+          }
+          return d;
+        })
         // Keep only messages routed to this exact target link (respecting card_last4!)
         .filter((d) => !d.linkId || d.linkId === targetLink.id);
+
+      // Persist unparsed messages locally (never uploaded in plaintext) and cluster them
+      const unparsedPayload = decisions
+        .filter((d) => d.action === "unparsed" && bodyByHash.has(d.smsHash))
+        .map((d) => ({
+          sender: d.sender,
+          received_at: new Date(d.timestampMs || Date.now()).toISOString(),
+          sms_hash: d.smsHash,
+          body: bodyByHash.get(d.smsHash) || "",
+        }));
+      if (unparsedPayload.length > 0) {
+        const clustered = clusterUnparsedSms(unparsedPayload);
+        setBackfillUnparsedSummary({
+          messages: unparsedPayload.length,
+          clusters: clustered.length,
+        });
+        await platformBridge.insertUnparsedSmsBatch(unparsedPayload);
+        onUnparsedAdded?.();
+      }
 
       const summary = groupBackfillForReview(decisions);
       const defaults: Record<string, string> = {};
@@ -404,7 +457,90 @@ export function SmsAutoCaptureModal({
     }
   }
 
-  async function handleCommitBackfill() {
+  async function handleStageBackfillToInbox() {
+    if (!backfillLink || !backfillSummary || !onStageToInbox) return;
+    const account = accountById.get(backfillLink.account_id);
+    const minDate = onlySinceOpeningDate ? account?.opening_date : undefined;
+
+    const parsedDecisions = [
+      ...backfillSummary.readyToImport,
+      ...backfillSummary.lowConfidenceItems,
+    ].filter((d) => {
+      if (!d.transaction) return false;
+      if (minDate && d.transaction.date < minDate) return false;
+      return true;
+    });
+
+    if (!parsedDecisions.length) {
+      setError("No new transactions to stage for the selected range.");
+      return;
+    }
+
+    const batchId = `smsbatch_${Date.now().toString(36)}`;
+    const drafts = buildAlertDraftsFromDecisions(parsedDecisions, batchId);
+
+    setBusy(true);
+    setError("");
+    setImportProgress({ done: 0, total: drafts.length });
+    try {
+      const stagedCount = await onStageToInbox(drafts, (done, total) =>
+        setImportProgress({ done, total }),
+      );
+
+      await platformBridge.markHashesProcessed(
+        parsedDecisions.map((d) => ({
+          smsHash: d.smsHash,
+          androidSmsId: d.androidSmsId,
+          accountId: backfillLink.account_id,
+          status: "review",
+        })),
+      );
+      const stagedHashes = new Set(parsedDecisions.map((d) => d.smsHash));
+      const nonStaged = backfillAllDecisions
+        .filter((d) => !stagedHashes.has(d.smsHash))
+        .map((d) => ({
+          smsHash: d.smsHash,
+          androidSmsId: d.androidSmsId,
+          accountId: backfillLink.account_id,
+          status: d.action === "unparsed" ? "unparsed" : "skipped",
+        }));
+      if (nonStaged.length) {
+        await platformBridge.markHashesProcessed(nonStaged);
+      }
+
+      const scannedNewestTs = backfillAllDecisions.reduce(
+        (max, d) => Math.max(max, d.timestampMs || 0),
+        0,
+      );
+      if (scannedNewestTs > (backfillLink.last_synced_at || 0)) {
+        const updatedLinks = linksRef.current.map((l) =>
+          l.id === backfillLink.id
+            ? {
+                ...l,
+                last_synced_at: Math.max(
+                  l.last_synced_at || 0,
+                  scannedNewestTs,
+                ),
+              }
+            : l,
+        );
+        await onLinksChange(updatedLinks);
+      }
+
+      setStatusMsg(
+        `Sent ${stagedCount} transactions to your Triage Inbox (no SMS text uploaded). Sort them anytime on desktop or mobile!`,
+      );
+      setImportProgress(null);
+      setView("overview");
+    } catch (e) {
+      setError(errorMessage(e));
+      setImportProgress(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCommitBackfill(forceUncategorised = false) {
     if (!backfillLink || !backfillSummary) return;
     const account = accountById.get(backfillLink.account_id);
     const minDate = onlySinceOpeningDate ? account?.opening_date : undefined;
@@ -420,11 +556,18 @@ export function SmsAutoCaptureModal({
     for (const d of backfillSummary.readyToImport) {
       if (!d.transaction) continue;
       if (minDate && d.transaction.date < minDate) continue;
-      toImport.push({ decision: d, tx: d.transaction });
+      toImport.push({
+        decision: d,
+        tx: forceUncategorised
+          ? { ...d.transaction, category_id: null }
+          : d.transaction,
+      });
     }
 
     for (const g of backfillSummary.merchantGroups) {
-      const chosenCatId = groupCategories[g.key] || null;
+      const chosenCatId = forceUncategorised
+        ? null
+        : groupCategories[g.key] || null;
       for (const d of g.decisions) {
         if (!d.transaction) continue;
         if (minDate && d.transaction.date < minDate) continue;
@@ -1126,6 +1269,9 @@ export function SmsAutoCaptureModal({
                 <p>
                   {uiText("Scanning SMS history for")}{" "}
                   <strong>{backfillLink.senders.join(", ")}</strong>…
+                  {backfillScannedCount > 0
+                    ? ` (${backfillScannedCount.toLocaleString()} ${uiText("messages")})`
+                    : ""}
                 </p>
               </div>
             ) : backfillSummary ? (
@@ -1254,14 +1400,33 @@ export function SmsAutoCaptureModal({
                   </div>
                 )}
 
+                {backfillUnparsedSummary && (
+                  <p className="notice" style={{ margin: "10px 0 0" }}>
+                    {backfillUnparsedSummary.messages}{" "}
+                    {uiText("unparsed messages across")}{" "}
+                    <strong>
+                      {backfillUnparsedSummary.clusters}{" "}
+                      {backfillUnparsedSummary.clusters === 1
+                        ? uiText("format")
+                        : uiText("formats")}
+                    </strong>{" "}
+                    {uiText(
+                      "were saved locally on this device (open Couldn't read or Inbox → Unparsed Formats to teach them once).",
+                    )}
+                  </p>
+                )}
+
                 {importProgress && (
                   <p className="notice">
-                    {uiText("Importing transactions…")} {importProgress.done} /{" "}
+                    {uiText("Processing transactions…")} {importProgress.done} /{" "}
                     {importProgress.total}
                   </p>
                 )}
 
-                <div className="modal-actions">
+                <div
+                  className="modal-actions"
+                  style={{ flexWrap: "wrap", gap: "8px" }}
+                >
                   <button
                     type="button"
                     className="secondary"
@@ -1272,22 +1437,87 @@ export function SmsAutoCaptureModal({
                   </button>
                   <button
                     type="button"
-                    className="primary"
+                    className="secondary"
                     disabled={
                       busy ||
                       backfillSummary.readyToImport.length +
                         backfillSummary.lowConfidenceItems.length ===
                         0
                     }
-                    onClick={() => void handleCommitBackfill()}
+                    onClick={() => void handleCommitBackfill(true)}
+                    title={uiText(
+                      "Import everything into the ledger immediately with no categories, then sort later in Inbox → Uncategorised",
+                    )}
                   >
-                    <Check size={15} />{" "}
-                    {uiText("Import")}{" "}
-                    {backfillSummary.readyToImport.length +
-                      backfillSummary.lowConfidenceItems.length}{" "}
-                    {uiText("transactions")}
+                    <Upload size={15} /> {uiText("Import all as Uncategorised")}
                   </button>
+                  {onStageToInbox ? (
+                    <>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={
+                          busy ||
+                          backfillSummary.readyToImport.length +
+                            backfillSummary.lowConfidenceItems.length ===
+                            0
+                        }
+                        onClick={() => void handleCommitBackfill(false)}
+                      >
+                        <Check size={15} /> {uiText("Import now")}
+                      </button>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={
+                          busy ||
+                          backfillSummary.readyToImport.length +
+                            backfillSummary.lowConfidenceItems.length ===
+                            0
+                        }
+                        onClick={() => void handleStageBackfillToInbox()}
+                      >
+                        <Inbox size={15} />{" "}
+                        {uiText("Send")}{" "}
+                        {backfillSummary.readyToImport.length +
+                          backfillSummary.lowConfidenceItems.length}{" "}
+                        {uiText("to Triage Inbox")}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={
+                        busy ||
+                        backfillSummary.readyToImport.length +
+                          backfillSummary.lowConfidenceItems.length ===
+                          0
+                      }
+                      onClick={() => void handleCommitBackfill(false)}
+                    >
+                      <Check size={15} />{" "}
+                      {uiText("Import")}{" "}
+                      {backfillSummary.readyToImport.length +
+                        backfillSummary.lowConfidenceItems.length}{" "}
+                      {uiText("transactions")}
+                    </button>
+                  )}
                 </div>
+                {onOpenTriageInbox && statusMsg && (
+                  <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "6px" }}>
+                    <button
+                      type="button"
+                      className="primary compact-btn"
+                      onClick={() => {
+                        onClose();
+                        onOpenTriageInbox();
+                      }}
+                    >
+                      <Inbox size={14} /> {uiText("Open Triage Inbox")}
+                    </button>
+                  </div>
+                )}
               </>
             ) : null}
           </div>
