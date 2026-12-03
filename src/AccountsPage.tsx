@@ -3,6 +3,7 @@ import { useState } from "react";
 import {
   ArrowRight,
   Calculator,
+  Ellipsis,
   MessageSquareText,
   Pencil,
   Plus,
@@ -10,6 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { computeCardSummary, type CardSummary } from "./debtTools";
+import { AccountActionSheet } from "./AccountActionSheet";
 import { DebtToolsModal } from "./DebtToolsModal";
 import {
   accountCurrency,
@@ -74,6 +76,16 @@ export function AccountsPage({
   onOpenSmsAutoCapture?: (accountId?: string) => void;
 }) {
   const [debtToolsOpen, setDebtToolsOpen] = useState(false);
+  const [actionAccount, setActionAccount] = useState<Account | null>(null);
+  function phoneActions(account: Account) {
+    return (
+      <button className="icon-button phone-account-trigger" type="button"
+        aria-haspopup="dialog" aria-label={`${uiText("Actions")} · ${account.name}`}
+        onClick={() => setActionAccount(account)}>
+        <Ellipsis size={20} />
+      </button>
+    );
+  }
   const todayIso = today();
   const repCurr = reportingCurrency(ledger);
 
@@ -180,7 +192,8 @@ export function AccountsPage({
                 <strong className={`num ${value < 0 ? "is-negative" : ""}`}>
                   {concealed(value, accCurr)}
                 </strong>
-                <span className="compact-actions">
+                {phoneActions(a)}
+                <span className="compact-actions desktop-account-actions">
                   {onOpenSmsAutoCapture && (
                     <button
                       className="icon-button"
@@ -244,7 +257,8 @@ export function AccountsPage({
                   <span className="account-kind">
                     {ACCOUNT_TYPES[a.type]} · {accCurr}
                   </span>
-                  <div className="row-actions">
+                  {phoneActions(a)}
+                  <div className="row-actions desktop-account-actions">
                     {onOpenSmsAutoCapture && (
                       <button
                         className="icon-button"
@@ -373,6 +387,17 @@ export function AccountsPage({
             <small>{uiText("Current, savings, credit card or cash")}</small>
           </button>
         </div>
+      )}
+      {actionAccount && (
+        <AccountActionSheet name={actionAccount.name} description={ACCOUNT_TYPES[actionAccount.type]}
+          onClose={() => setActionAccount(null)}>
+          <div className="m-list-card" onClick={(event) => { if ((event.target as HTMLElement).closest("button")) setActionAccount(null); }}>
+            <button className="m-pref-row" onClick={() => onSelectAccount(actionAccount.id)}>{uiText("View transactions")}</button>
+            {onOpenSmsAutoCapture && <button className="m-pref-row" onClick={() => onOpenSmsAutoCapture(actionAccount.id)}>{uiText("SMS Auto-Capture & Backfill")}</button>}
+            <button className="m-pref-row" onClick={() => onOpenModal({ kind: "account", item: actionAccount })}>{uiText("Edit Account")}</button>
+            <button className="m-pref-row is-danger" disabled={busy} onClick={() => onDeleteAccount(actionAccount)}>{uiText("Delete Account")}</button>
+          </div>
+        </AccountActionSheet>
       )}
       {debtToolsOpen && (
         <DebtToolsModal

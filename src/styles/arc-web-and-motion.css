@@ -704,3 +704,10 @@ dialog.modal[open] {
     scroll-behavior: auto !important;
   }
 }
+
+@media (max-width: 780px) {
+  .profile-page .profile-grid { grid-template-columns: minmax(0, 1fr); }
+  .profile-card, .profile-side-col, .profile-hero-meta { min-width: 0; }
+  .profile-hero-meta { overflow-wrap: anywhere; }
+  .profile-label input { max-width: 100%; }
+}

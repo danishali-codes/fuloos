@@ -4,10 +4,11 @@ import {
   LineChart,
   List,
   Plus,
+  Wallet,
 } from "lucide-react";
 import { translateText as uiText } from "../i18n";
 
-export type MobileTabId = "Overview" | "Transactions" | "Insights" | "More";
+export type MobileTabId = "Overview" | "Transactions" | "Insights" | "Accounts" | "More";
 
 export function MobileBottomNav({
   activeTab,
@@ -60,6 +61,16 @@ export function MobileBottomNav({
               <LineChart size={19} />
             </span>
             <span>{uiText("Insights")}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`m-dock-tab ${activeTab === "Accounts" ? "is-active" : ""}`}
+            aria-current={activeTab === "Accounts" ? "page" : undefined}
+            onClick={() => onSelectTab("Accounts")}
+          >
+            <span className="m-dock-tab-icon"><Wallet size={19} /></span>
+            <span>{uiText("Accounts")}</span>
           </button>
 
           <button

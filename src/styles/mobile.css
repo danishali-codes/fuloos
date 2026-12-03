@@ -99,6 +99,13 @@
 }
 
 .mobile-sheet-backdrop {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
   position: fixed;
   inset: 0;
   z-index: 60;
@@ -664,4 +671,10 @@
 [dir="rtl"] .mobile-sheet-pill {
   margin-left: 0;
   margin-right: auto;
+}
+
+button.phone-account-trigger { display: none; }
+@media (max-width: 780px) {
+  button.phone-account-trigger { display: inline-flex; min-width: 44px; min-height: 44px; }
+  .accounts .desktop-account-actions, .account-top .desktop-account-actions { display: none; }
 }
