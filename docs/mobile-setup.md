@@ -65,11 +65,11 @@ Install the generated APK (`android/app/build/outputs/apk/direct/debug/app-direc
 ### Automatic GitHub Release APKs (CI)
 
 `.github/workflows/android-release.yml` automatically builds the `direct` APK (and verifies the `play` flavor compiles) and attaches it + its `.sha256` checksum to **GitHub Releases**:
-- **Every push to `main`:** updates the rolling `android-latest` pre-release with `fuloos-android-direct-latest.apk` (or `-debug-latest.apk` before release signing is configured).
+- **Every push to `main`:** updates the rolling `android-latest` pre-release with `fuloos-android-direct-latest.apk`.
 - **Version tags (`v*`, e.g. `git tag v1.0.0 && git push origin v1.0.0`) or published GitHub Releases:** builds and attaches `fuloos-android-direct-<tag>.apk`.
 - **Manual trigger:** run **Actions → Android APK Release → Run workflow** anytime.
 
-#### Optional Repository Variables & Signing Secrets
+#### Repository variables and signing secrets
 Configure these under **GitHub → Settings → Secrets and variables → Actions**:
 
 | Name | Type | Purpose |
@@ -80,17 +80,17 @@ Configure these under **GitHub → Settings → Secrets and variables → Action
 | `VITE_POCKETBASE_URL` | Variable (or Secret) | Your live PocketBase URL baked into release APKs when not using Supabase. Without a backend, the APK runs in local demo mode. |
 | `VITE_LEDGER_MODEL_URL` | Variable (optional) | URL for the optional on-device ML model bundle. |
 | `VITE_VAPID_PUBLIC_KEY` | Variable (optional) | Public VAPID key for Web Push notifications. |
-| `ANDROID_KEYSTORE_BASE64` | Secret (optional) | Base64-encoded `.jks` keystore (`base64 -w0 fuloos-release.jks`) so release APKs are signed consistently and upgrade in-place without uninstalling. |
-| `ANDROID_KEYSTORE_PASSWORD` | Secret (optional) | Keystore password. |
-| `ANDROID_KEY_ALIAS` | Secret (optional) | Key alias inside the keystore (e.g. `fuloos`). |
-| `ANDROID_KEY_PASSWORD` | Secret (optional) | Key password. |
+| `ANDROID_RELEASE_CERT_SHA256` | Variable (release builds) | SHA-256 of the trusted existing release signing certificate, from `apksigner verify --print-certs` on a known release APK. |
+| `ANDROID_KEYSTORE_BASE64` | Secret (release builds) | Base64-encoded `.jks` keystore (`base64 -w0 fuloos-release.jks`) so release APKs are signed consistently and upgrade in-place without uninstalling. |
+| `ANDROID_KEYSTORE_PASSWORD` | Secret (release builds) | Keystore password. |
+| `ANDROID_KEY_ALIAS` | Secret (release builds) | Key alias inside the keystore (e.g. `fuloos`). |
+| `ANDROID_KEY_PASSWORD` | Secret (release builds) | Key password. |
 
-Generate a one-time release keystore locally with:
+Pull requests produce debug previews. Publishing requires the existing release credentials and matching public certificate pin. Both flavors use `dev.danishali.fuloos`. Stay on the same distribution channel: Play App Signing can use a different certificate than direct releases, and the play flavor has different permissions.
 
-```sh
-keytool -genkey -v -keystore fuloos-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias fuloos
-base64 -w0 fuloos-release.jks
-```
+For an in-place update, download the versioned direct release APK and its checksum, run `sha256sum -c <apk>.sha256`, and verify the public certificate with `apksigner verify --print-certs <apk>`. Compare the package and versionCode from `aapt dump badging <apk>` with the installed copy. To inspect the installed APK without changing it, use `adb shell pm path dev.danishali.fuloos`, then `adb pull <returned-base.apk-path> installed.apk`. Check its certificate with the same command. With the same package, same signing certificate and higher versionCode, open the APK and choose **Update**, or run `adb install -r <apk>`. This preserves app storage. If verification or installation fails, leave the installed app and its data in place.
+
+The rolling versionCode 59 APK was signed with an ephemeral debug certificate. A different release signer cannot update that installation. A filename or release version alone cannot identify which signer a phone has. For release acceptance, install the previous release on a disposable device, create a sample local record, apply the candidate update, and verify that the record survives.
 
 > **Android 13+ Sideload Note ("Allow restricted settings"):**  
 > Android blocks `READ_SMS` / `RECEIVE_SMS` on sideloaded APKs until you approve restricted settings once:

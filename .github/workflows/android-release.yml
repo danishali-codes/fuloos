@@ -50,6 +50,7 @@ jobs:
       signing_mode: ${{ steps.signing.outputs.mode }}
       asset_name: ${{ steps.package.outputs.asset_name }}
       sha_name: ${{ steps.package.outputs.sha_name }}
+      cert: ${{ steps.package.outputs.cert }}
       pb_configured: ${{ steps.meta.outputs.pb_configured }}
       build_sha: ${{ steps.meta.outputs.build_sha }}
 
@@ -192,15 +193,17 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ "$EVENT_NAME" != "pull_request" ] && [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+          elif [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             KEYSTORE_FILE="${RUNNER_TEMP}/fuloos-release.keystore"
             printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
             chmod 600 "$KEYSTORE_FILE"
             echo "mode=release" >> "$GITHUB_OUTPUT"
             echo "keystore_path=${KEYSTORE_FILE}" >> "$GITHUB_OUTPUT"
           else
-            echo "mode=debug" >> "$GITHUB_OUTPUT"
-            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "::error::Publishing requires the existing Android release signing credentials."
+            exit 1
           fi
 
       - name: Build Android APK (direct) and verify play flavor
@@ -227,6 +230,9 @@ jobs:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
           IS_ROLLING: ${{ steps.meta.outputs.is_rolling }}
+          EXPECTED_CODE: ${{ steps.meta.outputs.version_code }}
+          EXPECTED_NAME: ${{ steps.meta.outputs.version_name }}
+          EXPECTED_CERT: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
         run: |
           mkdir -p release-dist
           if [ "$SIGNING_MODE" = "release" ]; then
@@ -242,6 +248,20 @@ jobs:
             find android/app/build/outputs/apk -maxdepth 4 -type f || true
             exit 1
           fi
+
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$SRC_APK")"
+          PACKAGE_LINE="$(head -1 <<< "$BADGING")"
+          [[ "$PACKAGE_LINE" == "package: name='dev.danishali.fuloos' versionCode='${EXPECTED_CODE}' versionName='${EXPECTED_NAME}' "* ]]
+          CERT_INFO="$("$BUILD_TOOLS/apksigner" verify --print-certs "$SRC_APK")"
+          CERT="$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$CERT_INFO")"
+          [[ "$CERT" =~ ^[0-9a-f]{64}$ ]]
+          if [ "$SIGNING_MODE" = "release" ]; then
+            PIN="${EXPECTED_CERT//:/}"
+            [[ "$CERT" == "${PIN,,}" ]] || { echo "::error::APK signer differs from ANDROID_RELEASE_CERT_SHA256 or pin missing"; exit 1; }
+            if grep -q '^application-debuggable' <<< "$BADGING"; then exit 1; fi
+          fi
+          echo "cert=$CERT" >> "$GITHUB_OUTPUT"
 
           if [ "$IS_ROLLING" = "true" ]; then
             ASSET_NAME="fuloos-android-direct${SUFFIX}-latest.apk"
@@ -274,6 +294,9 @@ jobs:
     needs: build-android
     if: github.event_name != 'pull_request' && !(github.event_name == 'release' && github.event.release.tag_name == 'android-latest')
     runs-on: ubuntu-latest
+    concurrency:
+      group: android-publish-${{ needs.build-android.outputs.release_tag }}
+      cancel-in-progress: false
     permissions:
       contents: write
 
@@ -302,12 +325,21 @@ jobs:
           ASSET_NAME: ${{ needs.build-android.outputs.asset_name }}
           SHA_NAME: ${{ needs.build-android.outputs.sha_name }}
           PB_CONFIGURED: ${{ needs.build-android.outputs.pb_configured }}
+          CERT: ${{ needs.build-android.outputs.cert }}
           COMMIT_SHA: ${{ needs.build-android.outputs.build_sha }}
         run: |
           APK_PATH="release-dist/${ASSET_NAME}"
           SHA_PATH="release-dist/${SHA_NAME}"
           SHORT_SHA="${COMMIT_SHA:0:7}"
           SHA_SUM="$(awk '{print $1}' "$SHA_PATH")"
+
+          # A delayed build or rerun must never roll an installed channel backward.
+          RELEASES="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | .body // ""')"
+          MAX_CODE="$(sed -n 's/.*(versionCode `\([0-9][0-9]*\)`).*/\1/p' <<< "$RELEASES" | sort -nr | sed -n '1p')"
+          if (( VERSION_CODE <= ${MAX_CODE:-0} )); then
+            echo "::error::versionCode $VERSION_CODE must exceed published versionCode $MAX_CODE"
+            exit 1
+          fi
 
           NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
           {
@@ -322,10 +354,7 @@ jobs:
             echo "- **Version:** \`${VERSION_NAME}\` (versionCode \`${VERSION_CODE}\`)"
             echo "- **Signing:** \`${SIGNING_MODE}\`"
             echo "- **SHA-256:** \`${SHA_SUM}\`"
-            if [ "$SIGNING_MODE" != "release" ]; then
-              echo ""
-              echo "> **Note:** Signed with an ephemeral debug key because release keystore secrets (\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`) are not yet configured. Add them in repository Settings to enable in-place upgrades across releases (see \`docs/mobile-setup.md\`)."
-            fi
+            echo "- **Signing certificate SHA-256:** \`${CERT}\`"
             if [ "$PB_CONFIGURED" != "true" ]; then
               echo ""
               echo "> **Note:** No backend was configured in GitHub Actions variables/secrets for this build, so this APK runs in local demo mode. For Supabase set \`VITE_BACKEND=supabase\`, \`VITE_SUPABASE_URL\` and \`VITE_SUPABASE_PUBLISHABLE_KEY\`; for PocketBase set \`VITE_POCKETBASE_URL\` (see \`docs/mobile-setup.md\`)."
@@ -350,7 +379,11 @@ jobs:
               done
             fi
 
-            gh release upload "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH" --clobber
+            if [ "$IS_ROLLING" = "true" ]; then
+              gh release upload "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH" --clobber
+            else
+              gh release upload "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH"
+            fi
 
             if [ "$IS_ROLLING" = "true" ]; then
               gh release edit "$RELEASE_TAG" \
