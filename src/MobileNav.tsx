@@ -30,6 +30,7 @@ const PRIMARY_TABS = [
 ] as const;
 
 const MORE_PAGES = [
+  { name: "Inbox", icon: Inbox },
   { name: "Recurring", icon: Repeat },
   { name: "Goals", icon: Target },
   { name: "Net Worth", icon: Landmark },

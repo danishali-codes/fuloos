@@ -181,7 +181,7 @@ export function MobileAppShell({
         ? "Transactions"
         : page === "Insights" || page === "Budgets"
           ? "Insights"
-          : "More";
+          : page === "Accounts" ? "Accounts" : "More";
 
   const isSecondaryPage = SECONDARY_PAGES.has(page);
   const isSmsReview = page === "SmsReview";

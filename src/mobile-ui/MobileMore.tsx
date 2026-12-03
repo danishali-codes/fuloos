@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  BarChart3,
   ChevronRight,
   Fingerprint,
   Globe,
@@ -242,6 +243,11 @@ export function MobileMore({
             <span>{budgetsCount}</span>
             <ChevronRight size={15} className="rtl-flip" />
           </span>
+        </button>
+
+        <button type="button" className="m-pref-row" onClick={() => onNavigate("Reports")}>
+          <span className="m-pref-left"><BarChart3 size={16} />{uiText("Reports")}</span>
+          <ChevronRight size={15} className="rtl-flip" />
         </button>
 
         <button

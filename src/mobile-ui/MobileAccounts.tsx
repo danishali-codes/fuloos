@@ -6,8 +6,8 @@ import {
   Plus,
   ReceiptText,
   Trash2,
-  X,
 } from "lucide-react";
+import { AccountActionSheet } from "../AccountActionSheet";
 import { computeCardSummary } from "../debtTools";
 import {
   accountCurrency,
@@ -257,42 +257,11 @@ export function MobileAccounts({
       )}
 
       {selectedAcc && (
-        <div
-          className="m-sheet-backdrop"
-          role="presentation"
-          onClick={() => setSelectedAcc(null)}
+        <AccountActionSheet
+          name={selectedAcc.name}
+          description={`${accountTypeLabel(selectedAcc.type)} · ${fmt(balance(selectedAcc, ledger.transactions), accountCurrency(selectedAcc))}`}
+          onClose={() => setSelectedAcc(null)}
         >
-          <div
-            className="m-sheet"
-            role="dialog"
-            aria-modal="true"
-            aria-label={selectedAcc.name}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="m-sheet-handle" aria-hidden />
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div>
-                <div style={{ fontSize: 16, fontWeight: 800 }}>
-                  {selectedAcc.name}
-                </div>
-                <div className="m-num" style={{ fontSize: 12.5, color: "var(--m-muted)" }}>
-                  {accountTypeLabel(selectedAcc.type)} ·{" "}
-                  {fmt(
-                    balance(selectedAcc, ledger.transactions),
-                    accountCurrency(selectedAcc),
-                  )}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="m-icon-circle"
-                aria-label={uiText("Close")}
-                onClick={() => setSelectedAcc(null)}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
             <div className="m-list-card">
               <button
                 type="button"
@@ -347,8 +316,7 @@ export function MobileAccounts({
                 </span>
               </button>
             </div>
-          </div>
-        </div>
+        </AccountActionSheet>
       )}
     </div>
   );
