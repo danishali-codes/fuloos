@@ -195,8 +195,8 @@ jobs:
           VITE_BACKEND: ${{ vars.VITE_BACKEND || secrets.VITE_BACKEND }}
           VITE_POCKETBASE_URL: ${{ vars.VITE_POCKETBASE_URL || secrets.VITE_POCKETBASE_URL }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY || vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_SUPABASE_ANON_KEY: ""
           VITE_CAPTURE_WEBHOOK_URL: ${{ vars.VITE_CAPTURE_WEBHOOK_URL || secrets.VITE_CAPTURE_WEBHOOK_URL }}
           VITE_LEDGER_MODEL_URL: ${{ vars.VITE_LEDGER_MODEL_URL || secrets.VITE_LEDGER_MODEL_URL }}
           VITE_VAPID_PUBLIC_KEY: ${{ vars.VITE_VAPID_PUBLIC_KEY || secrets.VITE_VAPID_PUBLIC_KEY }}
@@ -268,18 +268,27 @@ jobs:
           fi
 
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          PACKAGE="$(apkanalyzer manifest application-id "$SRC_APK")"
-          CODE="$(apkanalyzer manifest version-code "$SRC_APK")"
-          NAME="$(apkanalyzer manifest version-name "$SRC_APK")"
+          "$BUILD_TOOLS/aapt" dump badging "$SRC_APK" > "$RUNNER_TEMP/apk-badging"
+          python - "$RUNNER_TEMP/apk-badging" <<'PYTHON'
+          import os, shlex, sys
+          lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+          package, = (line for line in lines if line.startswith("package:"))
+          fields = dict(item.split("=", 1) for item in shlex.split(package)[1:] if "=" in item)
+          for field, expected in (("name", "dev.danishali.fuloos"), ("versionCode", os.environ["EXPECTED_CODE"]), ("versionName", os.environ["EXPECTED_NAME"])):
+              actual = fields.get(field)
+              print(f"APK {field}={actual!r} expected={expected!r}", flush=True)
+              if actual != expected:
+                  sys.exit(f"Unexpected {field}")
+          if os.environ["SIGNING_MODE"] == "release" and any(line.startswith("application-debuggable") for line in lines):
+              sys.exit("Release APK is debuggable")
+          PYTHON
           CERT_INFO="$("$BUILD_TOOLS/apksigner" verify --print-certs "$SRC_APK")"
           CERT="$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$CERT_INFO")"
-          printf 'APK package=%s versionCode=%s versionName=%s certificateSHA256=%s\n' "$PACKAGE" "$CODE" "$NAME" "$CERT"
-          [[ "$PACKAGE" == dev.danishali.fuloos && "$CODE" == "$EXPECTED_CODE" && "$NAME" == "$EXPECTED_NAME" ]]
+          echo "APK certificate SHA-256: $CERT"
           [[ "$CERT" =~ ^[0-9a-f]{64}$ ]]
           if [ "$SIGNING_MODE" = "release" ]; then
             PIN="${EXPECTED_CERT//:/}"
             [[ "$CERT" == "${PIN,,}" ]] || { echo "::error::APK signer differs from ANDROID_RELEASE_CERT_SHA256 or pin missing"; exit 1; }
-            [[ "$(apkanalyzer manifest debuggable "$SRC_APK")" == false ]]
           fi
           echo "cert=$CERT" >> "$GITHUB_OUTPUT"
 
@@ -431,6 +440,11 @@ jobs:
             if [ "$IS_ROLLING" = "true" ]; then
               gh release upload "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH" --clobber
             else
+              ASSET_COUNT="$(gh release view "$RELEASE_TAG" --json assets --jq '[.assets[] | select(.name | endswith(".apk"))] | length')"
+              if (( ASSET_COUNT > 0 )); then
+                echo "::error::Versioned release already contains an APK"
+                exit 1
+              fi
               # Reserve the code before the upload, including if the upload is interrupted.
               gh release view "$RELEASE_TAG" --json body --jq .body > "$RUNNER_TEMP/existing-notes.md"
               printf '\n' >> "$RUNNER_TEMP/existing-notes.md"
