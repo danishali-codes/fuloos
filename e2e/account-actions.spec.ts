@@ -21,6 +21,14 @@ for (const apk of [false, true]) {
         ).toBeVisible({ timeout: 2000 });
       }).toPass({ timeout: 15_000 });
       const nav = page.locator(apk ? ".m-dock-pill" : ".mobile-bottom-nav");
+      if (!apk) {
+        const more = nav.getByRole("button", { name: "More" });
+        await more.click();
+        const sheet = page.getByRole("dialog", { name: "More workspace sections" });
+        await expect(sheet.getByRole("button", { name: "Inbox", exact: true })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(sheet).toBeHidden();
+      }
       const accounts = nav.getByRole("button", { name: "Accounts" });
       await expect.poll(async () => (await accounts.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
       await accounts.tap();

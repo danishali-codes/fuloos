@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   BarChart3,
   Inbox,
@@ -68,6 +68,14 @@ export function MobileNav({
   const { t } = useLocale();
   const [moreOpen, setMoreOpen] = useState(false);
 
+  const moreDialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = moreDialog.current;
+    if (!moreOpen || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [moreOpen]);
+
   const isMoreActive = MORE_PAGE_SET.has(page);
 
   function go(next: string) {
@@ -117,16 +125,15 @@ export function MobileNav({
       </nav>
 
       {moreOpen && (
-        <div
+        <dialog
+          ref={moreDialog}
           className="mobile-sheet-backdrop"
-          role="presentation"
+          aria-label="More workspace sections"
+          onCancel={() => setMoreOpen(false)}
           onClick={() => setMoreOpen(false)}
         >
           <div
             className="mobile-sheet"
-            role="dialog"
-            aria-modal="true"
-            aria-label="More workspace sections"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mobile-sheet-handle" aria-hidden />
@@ -244,7 +251,7 @@ export function MobileNav({
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </>
   );
