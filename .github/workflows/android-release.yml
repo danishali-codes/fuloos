@@ -282,8 +282,10 @@ jobs:
           if os.environ["SIGNING_MODE"] == "release" and any(line.startswith("application-debuggable") for line in lines):
               sys.exit("Release APK is debuggable")
           PYTHON
-          CERT_INFO="$("$BUILD_TOOLS/apksigner" verify --print-certs "$SRC_APK")"
-          CERT="$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$CERT_INFO")"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs --print-certs-pem "$SRC_APK" > "$RUNNER_TEMP/apk-certificates"
+          grep -v -E '^([A-Za-z0-9+/=]+|-----.*-----)$' "$RUNNER_TEMP/apk-certificates"
+          [[ "$(grep -c '^-----BEGIN CERTIFICATE-----' "$RUNNER_TEMP/apk-certificates")" == 1 ]]
+          CERT="$(openssl x509 -in "$RUNNER_TEMP/apk-certificates" -outform DER | sha256sum | cut -d' ' -f1)"
           echo "APK certificate SHA-256: $CERT"
           [[ "$CERT" =~ ^[0-9a-f]{64}$ ]]
           if [ "$SIGNING_MODE" = "release" ]; then
