@@ -62,12 +62,13 @@ cd android
 
 Install the generated APK (`android/app/build/outputs/apk/direct/debug/app-direct-debug.apk`) on your phone via USB (`adb install -r ...`) or by transferring the APK file.
 
-### Automatic GitHub Release APKs (CI)
+### Verify, test, and publish a versioned APK
 
-`.github/workflows/android-release.yml` automatically builds the `direct` APK (and verifies the `play` flavor compiles) and attaches it + its `.sha256` checksum to **GitHub Releases**:
-- **Every push to `main`:** updates the rolling `android-latest` pre-release with `fuloos-android-direct-latest.apk`.
-- **Version tags (`v*`, e.g. `git tag v1.0.0 && git push origin v1.0.0`) or published GitHub Releases:** builds and attaches `fuloos-android-direct-<tag>.apk`.
-- **Manual trigger:** run **Actions → Android APK Release → Run workflow** anytime.
+PRs, pushes to main, and the default **verify** dispatch produce debug verification artifacts. Tag pushes and GitHub release events do not trigger this workflow. The historical `android-latest` pre-release is retained.
+
+1. A maintainer with workflow dispatch permission selects **Actions → Android APK Release → Run workflow**, chooses **main**, sets **operation** to **candidate**, and enters a version such as `v1.2.0`. Download the signed APK and checksum from the successful run. Record its run ID.
+2. Use the read-only installed-APK inspection below. Verify the same package and signing certificate and a strictly higher candidate versionCode. On a disposable device with the previous release installed, create a sample record and install the signed candidate with `adb install -r`. Open Fuloos and confirm the record survives. Keep the installed app intact if identity differs.
+3. After acceptance, dispatch **publish** on **main** with the same version, the candidate run ID, and the SHA-256 of the exact APK tested. Publication verifies the artifact's checksum and current signer pin, checks the recorded versionCode against previous releases, and attaches those tested bytes. Existing APK assets are immutable.
 
 #### Repository variables and signing secrets
 Configure these under **GitHub → Settings → Secrets and variables → Actions**:

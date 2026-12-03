@@ -4,11 +4,6 @@ on:
   push:
     branches:
       - main
-    tags:
-      - "v*"
-  release:
-    types:
-      - published
   pull_request:
     paths:
       - "android/**"
@@ -24,35 +19,33 @@ on:
       - ".github/workflows/android-release.yml"
   workflow_dispatch:
     inputs:
+      operation:
+        description: "Choose verify, build a signed candidate, or publish a tested candidate"
+        type: choice
+        options: [verify, candidate, publish]
+        default: verify
       release_tag:
-        description: "Release tag to create or update (leave empty for rolling android-latest pre-release)"
-        required: false
-        default: "android-latest"
+        description: "Version for candidate or publication (e.g. v1.2.0)"
+        type: string
+      candidate_run:
+        description: "Publish only: successful candidate workflow run ID"
+        type: string
+      tested_sha256:
+        description: "Publish only: SHA-256 of the signed APK tested for in-place update"
         type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-apk-${{ github.event_name }}-${{ github.event.release.tag_name || inputs.release_tag || github.ref }}
+  group: android-apk-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-android:
     name: Build Android APK
     runs-on: ubuntu-latest
-    outputs:
-      release_tag: ${{ steps.meta.outputs.release_tag }}
-      version_name: ${{ steps.meta.outputs.version_name }}
-      version_code: ${{ steps.meta.outputs.version_code }}
-      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
-      is_rolling: ${{ steps.meta.outputs.is_rolling }}
-      signing_mode: ${{ steps.signing.outputs.mode }}
-      asset_name: ${{ steps.package.outputs.asset_name }}
-      sha_name: ${{ steps.package.outputs.sha_name }}
-      cert: ${{ steps.package.outputs.cert }}
-      pb_configured: ${{ steps.meta.outputs.pb_configured }}
-      build_sha: ${{ steps.meta.outputs.build_sha }}
+    if: github.event_name != 'workflow_dispatch' || inputs.operation == 'verify' || (inputs.operation == 'candidate' && github.ref == 'refs/heads/main')
 
     steps:
       - name: Checkout repository
@@ -83,94 +76,22 @@ jobs:
       - name: Resolve release metadata
         id: meta
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-          RUN_NUMBER: ${{ github.run_number }}
-          SHA_FULL: ${{ github.sha }}
-          RELEASE_EVENT_TAG: ${{ github.event.release.tag_name }}
-          RELEASE_EVENT_PRERELEASE: ${{ github.event.release.prerelease }}
-          DISPATCH_TAG: ${{ inputs.release_tag }}
-          PB_URL_VAR: ${{ vars.VITE_POCKETBASE_URL }}
-          PB_URL_SECRET: ${{ secrets.VITE_POCKETBASE_URL }}
-          BACKEND_KIND: ${{ vars.VITE_BACKEND || secrets.VITE_BACKEND }}
-          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
-          SUPABASE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY || vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          OPERATION: ${{ inputs.operation }}
+          TAG: ${{ inputs.release_tag }}
         run: |
-          BUILD_SHA="$SHA_FULL"
-          IS_ROLLING="false"
-          IS_PRERELEASE="false"
-
-          if [ "$EVENT_NAME" = "release" ]; then
-            RELEASE_TAG="$RELEASE_EVENT_TAG"
-            VERSION_NAME="${RELEASE_TAG#v}"
-            if [ "$RELEASE_EVENT_PRERELEASE" = "true" ] || [[ "$RELEASE_TAG" == *-* ]]; then
-              IS_PRERELEASE="true"
-            fi
-          elif [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
-            RELEASE_TAG="$REF_NAME"
-            VERSION_NAME="${RELEASE_TAG#v}"
-            if [[ "$RELEASE_TAG" == *-* ]]; then
-              IS_PRERELEASE="true"
-            fi
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            RAW_TAG="${DISPATCH_TAG:-android-latest}"
-            if ! [[ "$RAW_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
-              echo "Invalid release_tag: $RAW_TAG" >&2
-              exit 1
-            fi
-            RELEASE_TAG="$RAW_TAG"
-            if [ "$RELEASE_TAG" = "android-latest" ]; then
-              IS_ROLLING="true"
-              IS_PRERELEASE="true"
-              VERSION_NAME="0.0.${RUN_NUMBER}-${BUILD_SHA:0:7}"
-            else
-              # If the requested version tag already exists on origin, check out its exact
-              # commit so manual re-builds cannot publish unrelated branch code under it.
-              if git fetch --depth=1 origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}" 2>/dev/null; then
-                git checkout --detach "refs/tags/${RELEASE_TAG}"
-                BUILD_SHA="$(git rev-parse HEAD)"
-              fi
-              VERSION_NAME="${RELEASE_TAG#v}"
-              if [[ "$RELEASE_TAG" == *-* ]]; then
-                IS_PRERELEASE="true"
-              fi
-            fi
-          elif [ "$EVENT_NAME" = "pull_request" ]; then
-            RELEASE_TAG="pr-preview"
-            IS_PRERELEASE="true"
-            VERSION_NAME="0.0.${RUN_NUMBER}-pr-${BUILD_SHA:0:7}"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$OPERATION" == candidate ]]; then
+            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+            NAME="${TAG#v}"
           else
-            # Push to main -> rolling pre-release
-            RELEASE_TAG="android-latest"
-            IS_ROLLING="true"
-            IS_PRERELEASE="true"
-            VERSION_NAME="0.0.${RUN_NUMBER}-${BUILD_SHA:0:7}"
+            TAG=preview
+            NAME="0.0.$GITHUB_RUN_NUMBER-preview-${GITHUB_SHA:0:7}"
           fi
-
-          # Mirrors resolveBackendConfig() in src/backendTypes.ts.
-          if [ "$(echo "${BACKEND_KIND:-pocketbase}" | tr '[:upper:]' '[:lower:]')" = "supabase" ]; then
-            if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_KEY" ]; then
-              PB_CONFIGURED="true"
-            else
-              PB_CONFIGURED="false"
-            fi
-          elif [ -n "$PB_URL_VAR" ] || [ -n "$PB_URL_SECRET" ]; then
-            PB_CONFIGURED="true"
-          else
-            PB_CONFIGURED="false"
-          fi
-
-          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
-          echo "version_code=${RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
-          echo "is_rolling=${IS_ROLLING}" >> "$GITHUB_OUTPUT"
-          echo "pb_configured=${PB_CONFIGURED}" >> "$GITHUB_OUTPUT"
-          echo "build_sha=${BUILD_SHA}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version_name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
 
       - name: Validate Supabase release configuration
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'candidate' && github.ref == 'refs/heads/main'
         env:
           BACKEND: ${{ vars.VITE_BACKEND || secrets.VITE_BACKEND }}
           URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
@@ -205,13 +126,13 @@ jobs:
       - name: Configure Android signing
         id: signing
         env:
-          EVENT_NAME: ${{ github.event_name }}
+          CANDIDATE: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'candidate' && github.ref == 'refs/heads/main' }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'candidate' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          KEY_ALIAS: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'candidate' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_ALIAS || '' }}
+          KEY_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'candidate' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_PASSWORD || '' }}
         run: |
-          if [ "$EVENT_NAME" = "pull_request" ]; then
+          if [ "$CANDIDATE" != "true" ]; then
             echo "mode=debug" >> "$GITHUB_OUTPUT"
           elif [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             KEYSTORE_FILE="${RUNNER_TEMP}/fuloos-release.keystore"
@@ -231,9 +152,9 @@ jobs:
           FULOOS_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           FULOOS_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'candidate' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'candidate' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'candidate' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_PASSWORD || '' }}
         run: |
           chmod +x gradlew
           if [ "$SIGNING_MODE" = "release" ]; then
@@ -247,7 +168,6 @@ jobs:
         env:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
-          IS_ROLLING: ${{ steps.meta.outputs.is_rolling }}
           EXPECTED_CODE: ${{ steps.meta.outputs.version_code }}
           EXPECTED_NAME: ${{ steps.meta.outputs.version_name }}
           EXPECTED_CERT: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
@@ -294,11 +214,7 @@ jobs:
           fi
           echo "cert=$CERT" >> "$GITHUB_OUTPUT"
 
-          if [ "$IS_ROLLING" = "true" ]; then
-            ASSET_NAME="fuloos-android-direct${SUFFIX}-latest.apk"
-          else
-            ASSET_NAME="fuloos-android-direct${SUFFIX}-${RELEASE_TAG}.apk"
-          fi
+          ASSET_NAME="fuloos-android-direct${SUFFIX}-${RELEASE_TAG}.apk"
           SHA_NAME="${ASSET_NAME}.sha256"
 
           cp "$SRC_APK" "release-dist/${ASSET_NAME}"
@@ -308,7 +224,7 @@ jobs:
           echo "sha_name=${SHA_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Build previous-version fixture for an in-place update
-        if: github.event_name == 'pull_request'
+        if: steps.signing.outputs.mode == 'debug'
         working-directory: android
         env:
           CANDIDATE_CODE: ${{ steps.meta.outputs.version_code }}
@@ -316,14 +232,14 @@ jobs:
           FULOOS_VERSION_CODE=$((CANDIDATE_CODE - 1)) FULOOS_VERSION_NAME=upgrade-fixture ./gradlew --no-daemon assembleDirectDebug
 
       - name: Enable emulator acceleration
-        if: github.event_name == 'pull_request'
+        if: steps.signing.outputs.mode == 'debug'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
       - name: Verify update preserves a disposable app-private record
-        if: github.event_name == 'pull_request'
+        if: steps.signing.outputs.mode == 'debug'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -344,14 +260,13 @@ jobs:
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: fuloos-android-apk
+          name: fuloos-android-${{ steps.signing.outputs.mode }}-apk
           path: release-dist/*
           retention-days: 14
 
   publish-release:
     name: Publish APK to GitHub Release
-    needs: build-android
-    if: github.event_name != 'pull_request' && !(github.event_name == 'release' && github.event.release.tag_name == 'android-latest')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'publish' && inputs.candidate_run != '' && inputs.tested_sha256 != '' && inputs.release_tag != ''
     runs-on: ubuntu-latest
     concurrency:
       group: android-release-publication
@@ -359,6 +274,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      actions: read
 
     steps:
       - name: Checkout repository
@@ -366,32 +282,51 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Download APK artifact
+      - name: Validate the selected candidate run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.candidate_run }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TESTED_SHA: ${{ inputs.tested_sha256 }}
+        run: |
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ && "$TESTED_SHA" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          RUN="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.event == "workflow_dispatch" and .conclusion == "success" and .head_branch == "main" and .head_repository.full_name == $repo and .path == ".github/workflows/android-release.yml"' <<< "$RUN"
+          COMMIT="$(jq -r .head_sha <<< "$RUN")"
+          git merge-base --is-ancestor "$COMMIT" HEAD
+          if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+            [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" == "$COMMIT" ]]
+          fi
+          echo "COMMIT_SHA=$COMMIT" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$(jq -r .run_number <<< "$RUN")" >> "$GITHUB_ENV"
+
+      - name: Download signed candidate artifact
         uses: actions/download-artifact@v8
         with:
-          name: fuloos-android-apk
+          name: fuloos-android-release-apk
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
           path: release-dist
 
-      - name: Publish APK to GitHub Release
+      - name: Publish the tested APK
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          EVENT_NAME: ${{ github.event_name }}
-          RELEASE_TAG: ${{ needs.build-android.outputs.release_tag }}
-          VERSION_NAME: ${{ needs.build-android.outputs.version_name }}
-          VERSION_CODE: ${{ needs.build-android.outputs.version_code }}
-          IS_PRERELEASE: ${{ needs.build-android.outputs.is_prerelease }}
-          IS_ROLLING: ${{ needs.build-android.outputs.is_rolling }}
-          SIGNING_MODE: ${{ needs.build-android.outputs.signing_mode }}
-          ASSET_NAME: ${{ needs.build-android.outputs.asset_name }}
-          SHA_NAME: ${{ needs.build-android.outputs.sha_name }}
-          PB_CONFIGURED: ${{ needs.build-android.outputs.pb_configured }}
-          CERT: ${{ needs.build-android.outputs.cert }}
-          COMMIT_SHA: ${{ needs.build-android.outputs.build_sha }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TESTED_SHA: ${{ inputs.tested_sha256 }}
+          EXPECTED_CERT: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
         run: |
-          APK_PATH="release-dist/${ASSET_NAME}"
-          SHA_PATH="release-dist/${SHA_NAME}"
-          SHORT_SHA="${COMMIT_SHA:0:7}"
-          SHA_SUM="$(awk '{print $1}' "$SHA_PATH")"
+          ASSET_NAME="fuloos-android-direct-${RELEASE_TAG}.apk"
+          APK_PATH="release-dist/$ASSET_NAME"
+          SHA_PATH="$APK_PATH.sha256"
+          printf '%s  %s\n' "$TESTED_SHA" "$APK_PATH" | sha256sum -c -
+          (cd release-dist && sha256sum -c "$ASSET_NAME.sha256")
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$BUILD_TOOLS/apksigner" verify --print-certs --print-certs-pem "$APK_PATH" > "$RUNNER_TEMP/signer"
+          [[ "$(grep -c '^-----BEGIN CERTIFICATE-----' "$RUNNER_TEMP/signer")" == 1 ]]
+          CERT="$(openssl x509 -in "$RUNNER_TEMP/signer" -outform DER | sha256sum | cut -d' ' -f1)"
+          PIN="${EXPECTED_CERT//:/}"
+          [[ "$CERT" == "${PIN,,}" ]]
 
           # A delayed build or rerun must never roll an installed channel backward.
           RELEASES="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | .body // ""')"
@@ -401,81 +336,18 @@ jobs:
             exit 1
           fi
 
-          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
-          {
-            if [ "$IS_ROLLING" = "true" ]; then
-              echo "Rolling Android sideload build from \`main\` (\`${SHORT_SHA}\`)."
-            else
-              echo "Android sideload build for **${RELEASE_TAG}** (\`${SHORT_SHA}\`)."
-            fi
-            echo ""
-            echo "### Android APK (\`direct\` flavor — native SMS auto-capture)"
-            echo "- **File:** \`${ASSET_NAME}\`"
-            echo "- **Version:** \`${VERSION_NAME}\` (versionCode \`${VERSION_CODE}\`)"
-            echo "- **Signing:** \`${SIGNING_MODE}\`"
-            echo "- **SHA-256:** \`${SHA_SUM}\`"
-            echo "- **Signing certificate SHA-256:** \`${CERT}\`"
-            if [ "$PB_CONFIGURED" != "true" ]; then
-              echo ""
-              echo "> **Note:** No backend was configured in GitHub Actions variables/secrets for this build, so this APK runs in local demo mode. For Supabase set \`VITE_BACKEND=supabase\`, \`VITE_SUPABASE_URL\` and \`VITE_SUPABASE_PUBLISHABLE_KEY\`; for PocketBase set \`VITE_POCKETBASE_URL\` (see \`docs/mobile-setup.md\`)."
-            fi
-          } > "$NOTES_FILE"
-
-          if [ "$IS_ROLLING" = "true" ]; then
-            git tag -f "$RELEASE_TAG" "$COMMIT_SHA"
-            git push -f origin "refs/tags/${RELEASE_TAG}"
-          fi
-
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          printf 'Android direct APK %s (versionCode `%s`) from commit `%s`.\n\nAPK SHA-256: `%s`\n\nSigner SHA-256: `%s`\n' "$RELEASE_TAG" "$VERSION_CODE" "$COMMIT_SHA" "$TESTED_SHA" "$CERT" > "$NOTES_FILE"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            # On rolling builds, remove stale APK/SHA assets if signing mode changed
-            if [ "$IS_ROLLING" = "true" ]; then
-              EXISTING_ASSETS="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')"
-              for OLD_ASSET in $EXISTING_ASSETS; do
-                if [[ "$OLD_ASSET" == fuloos-android-direct*.apk || "$OLD_ASSET" == fuloos-android-direct*.apk.sha256 ]]; then
-                  if [ "$OLD_ASSET" != "$ASSET_NAME" ] && [ "$OLD_ASSET" != "$SHA_NAME" ]; then
-                    gh release delete-asset "$RELEASE_TAG" "$OLD_ASSET" --yes || true
-                  fi
-                fi
-              done
-            fi
-
-            if [ "$IS_ROLLING" = "true" ]; then
-              gh release upload "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH" --clobber
-            else
-              ASSET_COUNT="$(gh release view "$RELEASE_TAG" --json assets --jq '[.assets[] | select(.name | endswith(".apk"))] | length')"
-              if (( ASSET_COUNT > 0 )); then
-                echo "::error::Versioned release already contains an APK"
-                exit 1
-              fi
-              # Reserve the code before the upload, including if the upload is interrupted.
-              gh release view "$RELEASE_TAG" --json body --jq .body > "$RUNNER_TEMP/existing-notes.md"
-              printf '\n' >> "$RUNNER_TEMP/existing-notes.md"
-              cat "$NOTES_FILE" >> "$RUNNER_TEMP/existing-notes.md"
-              gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/existing-notes.md"
-              gh release upload "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH"
-            fi
-
-            if [ "$IS_ROLLING" = "true" ]; then
-              gh release edit "$RELEASE_TAG" \
-                --title "Android Latest (main @ ${SHORT_SHA})" \
-                --notes-file "$NOTES_FILE" \
-                --prerelease
-            fi
+            ASSET_COUNT="$(gh release view "$RELEASE_TAG" --json assets --jq '[.assets[] | select(.name | endswith(".apk"))] | length')"
+            (( ASSET_COUNT == 0 )) || { echo "::error::Release already contains an APK"; exit 1; }
+            gh release view "$RELEASE_TAG" --json body --jq .body > "$RUNNER_TEMP/existing-notes.md"
+            printf '\n' >> "$RUNNER_TEMP/existing-notes.md"
+            cat "$NOTES_FILE" >> "$RUNNER_TEMP/existing-notes.md"
+            gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/existing-notes.md"
+            gh release upload "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH"
           else
-            CREATE_ARGS=(
-              "$RELEASE_TAG"
-              "$APK_PATH"
-              "$SHA_PATH"
-              --target "$COMMIT_SHA"
-              --notes-file "$NOTES_FILE"
-            )
-            if [ "$IS_ROLLING" = "true" ]; then
-              CREATE_ARGS+=(--title "Android Latest (main @ ${SHORT_SHA})" --prerelease)
-            else
-              CREATE_ARGS+=(--title "Fuloos ${RELEASE_TAG}")
-              if [ "$IS_PRERELEASE" = "true" ]; then
-                CREATE_ARGS+=(--prerelease)
-              fi
-            fi
-            gh release create "${CREATE_ARGS[@]}"
+            ARGS=(--target "$COMMIT_SHA" --title "Fuloos $RELEASE_TAG" --notes-file "$NOTES_FILE")
+            if [[ "$RELEASE_TAG" == *-* ]]; then ARGS+=(--prerelease); fi
+            gh release create "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH" "${ARGS[@]}"
           fi
