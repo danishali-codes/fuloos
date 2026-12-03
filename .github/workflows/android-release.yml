@@ -169,6 +169,24 @@ jobs:
           echo "pb_configured=${PB_CONFIGURED}" >> "$GITHUB_OUTPUT"
           echo "build_sha=${BUILD_SHA}" >> "$GITHUB_OUTPUT"
 
+      - name: Validate Supabase release configuration
+        if: github.event_name != 'pull_request'
+        env:
+          BACKEND: ${{ vars.VITE_BACKEND || secrets.VITE_BACKEND }}
+          URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          PUBLIC_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY || vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          node --input-type=module <<'JS'
+          const { BACKEND, URL: endpoint, PUBLIC_KEY: key } = process.env;
+          let publicKey = /^sb_publishable_[A-Za-z0-9_-]+$/.test(key);
+          if (!publicKey && key.split('.').length === 3) {
+            publicKey = JSON.parse(Buffer.from(key.split('.')[1], 'base64url')).role === 'anon';
+          }
+          if (BACKEND?.toLowerCase() !== 'supabase' || new URL(endpoint).protocol !== 'https:' || !publicKey) {
+            throw new Error('Release requires Supabase HTTPS URL and a public client key');
+          }
+          JS
+
       - name: Install dependencies
         run: npm ci
 
@@ -250,16 +268,18 @@ jobs:
           fi
 
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$SRC_APK")"
-          PACKAGE_LINE="$(head -1 <<< "$BADGING")"
-          [[ "$PACKAGE_LINE" == "package: name='dev.danishali.fuloos' versionCode='${EXPECTED_CODE}' versionName='${EXPECTED_NAME}' "* ]]
+          PACKAGE="$(apkanalyzer manifest application-id "$SRC_APK")"
+          CODE="$(apkanalyzer manifest version-code "$SRC_APK")"
+          NAME="$(apkanalyzer manifest version-name "$SRC_APK")"
           CERT_INFO="$("$BUILD_TOOLS/apksigner" verify --print-certs "$SRC_APK")"
           CERT="$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$CERT_INFO")"
+          printf 'APK package=%s versionCode=%s versionName=%s certificateSHA256=%s\n' "$PACKAGE" "$CODE" "$NAME" "$CERT"
+          [[ "$PACKAGE" == dev.danishali.fuloos && "$CODE" == "$EXPECTED_CODE" && "$NAME" == "$EXPECTED_NAME" ]]
           [[ "$CERT" =~ ^[0-9a-f]{64}$ ]]
           if [ "$SIGNING_MODE" = "release" ]; then
             PIN="${EXPECTED_CERT//:/}"
             [[ "$CERT" == "${PIN,,}" ]] || { echo "::error::APK signer differs from ANDROID_RELEASE_CERT_SHA256 or pin missing"; exit 1; }
-            if grep -q '^application-debuggable' <<< "$BADGING"; then exit 1; fi
+            [[ "$(apkanalyzer manifest debuggable "$SRC_APK")" == false ]]
           fi
           echo "cert=$CERT" >> "$GITHUB_OUTPUT"
 
@@ -275,6 +295,34 @@ jobs:
 
           echo "asset_name=${ASSET_NAME}" >> "$GITHUB_OUTPUT"
           echo "sha_name=${SHA_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Build previous-version fixture for an in-place update
+        if: github.event_name == 'pull_request'
+        working-directory: android
+        env:
+          CANDIDATE_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          FULOOS_VERSION_CODE=$((CANDIDATE_CODE - 1)) FULOOS_VERSION_NAME=upgrade-fixture ./gradlew --no-daemon assembleDirectDebug
+
+      - name: Enable emulator acceleration
+        if: github.event_name == 'pull_request'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Verify update preserves a disposable app-private record
+        if: github.event_name == 'pull_request'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          script: |
+            adb install android/app/build/outputs/apk/direct/debug/app-direct-debug.apk
+            adb shell run-as dev.danishali.fuloos mkdir -p files
+            adb shell 'run-as dev.danishali.fuloos sh -c "echo local-upgrade-record > files/update-test"'
+            adb install -r release-dist/*.apk
+            test "$(adb shell run-as dev.danishali.fuloos cat files/update-test | tr -d '\r')" = local-upgrade-record
 
       - name: Clean up temporary keystore
         if: always() && steps.signing.outputs.keystore_path != ''
@@ -295,7 +343,8 @@ jobs:
     if: github.event_name != 'pull_request' && !(github.event_name == 'release' && github.event.release.tag_name == 'android-latest')
     runs-on: ubuntu-latest
     concurrency:
-      group: android-publish-${{ needs.build-android.outputs.release_tag }}
+      group: android-release-publication
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: write
@@ -382,6 +431,11 @@ jobs:
             if [ "$IS_ROLLING" = "true" ]; then
               gh release upload "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH" --clobber
             else
+              # Reserve the code before the upload, including if the upload is interrupted.
+              gh release view "$RELEASE_TAG" --json body --jq .body > "$RUNNER_TEMP/existing-notes.md"
+              printf '\n' >> "$RUNNER_TEMP/existing-notes.md"
+              cat "$NOTES_FILE" >> "$RUNNER_TEMP/existing-notes.md"
+              gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/existing-notes.md"
               gh release upload "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH"
             fi
 
