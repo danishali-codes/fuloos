@@ -108,3 +108,13 @@ test("E2E cluster crypto (AES-256-GCM + PBKDF2): round-trips, hides plaintext, a
     /Incorrect pairing passphrase/i,
   );
 });
+
+test("encrypted samples retain their own staging receipts and older samples remain preview-only", async () => {
+  const {encryptedSampleReceipts, encryptedTeachSamples} = await import("../src/sms/e2eCrypto.ts");
+  const items = ["A", "B", "C"].map((body,i)=>({body,sms_hash:"hash"+i,received_at:"2026-11-0"+(i+1)}));
+  const payload: EncryptedClusterPayload = {v:1,sender:"DIB",sender_norm:"DIB",cluster_hash:"fixture",count:3,newest_received_at:"2026-11-03",sample_bodies:["B","A"]};
+  assert.ok(encryptedTeachSamples(payload).every(sample=>sample.previewOnly));
+  payload.sample_receipts = encryptedSampleReceipts(payload.sample_bodies,items);
+  const samples = encryptedTeachSamples(payload);
+  assert.deepEqual(samples.map(s=>[s.body,s.sms_hash,s.received_at,s.previewOnly]),[["B","hash1","2026-11-02",false],["A","hash0","2026-11-01",false]]);
+});

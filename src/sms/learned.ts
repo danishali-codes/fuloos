@@ -296,7 +296,7 @@ export function suggestTeachSelections(
 // Only known format vocabulary and separators can enter a literal. Every
 // other word occupies a bounded, non-capturing-in-the-field-map slot.
 const formatWords = new Set(
-  "a an at on of to from for in is was has been your dear hello customer account acct card bank alert movement ref reference available remaining balance bal purchase purchased debit debited credit credited spent paid payment transfer received amount date ending with by transaction avl curr".split(" "),
+  "a an at on of to from for in is was has been your dear hello customer account acct card bank alert movement ref reference available remaining balance bal purchase purchased cash withdrawal withdrawn atm deposit deposited refund refunded reversal salary fee transfer transferred debit debited credit credited spent paid payment received amount date ending with by transaction avl curr".split(" "),
 );
 
 function splitLiteralWithNumericSlots(
@@ -609,6 +609,21 @@ export function matchLearnedTemplates(
       const val = m.groups?.[key];
       return val !== undefined && val.trim() ? val.trim() : null;
     };
+
+    // Classify the wording around the fields. A merchant or recipient can
+    // legitimately contain words such as "Deposit" or "Credit".
+    const wording = tpl.pattern.tokens.map(token => {
+      if (token.kind === "literal") return token.text;
+      return token.slot === "WORD" ? m.groups?.[`s_${token.index}`] ?? "" : " ";
+    }).join("");
+    const evidence = classifyDirectionAndType(wording, m.groups.before_amount?.length ?? 0);
+    if (evidence.warnings.includes("conflicting_direction_signals")) continue;
+    if (evidence.direction && evidence.direction !== tpl.direction) continue;
+    const action = wording.replace(/\b(?:credit|debit)\s+card\b/gi, "card");
+    if (tpl.direction === "debit" && /\bdeposit\b|^\s*credit\b/i.test(action)) continue;
+    if (tpl.direction === "credit" && /\bwithdrawal\b|^\s*debit\b/i.test(action)) continue;
+    if (["cash_withdrawal", "refund", "salary", "fee", "card_repayment", "loan_repayment", "bill_payment"].includes(evidence.txnType)
+        && evidence.txnType !== tpl.txn_type) continue;
 
     const amountRaw = getField("amount");
     if (!amountRaw) continue;

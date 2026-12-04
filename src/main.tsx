@@ -2036,6 +2036,7 @@ function App() {
     const known = new Set(demo ? (ledger.captured_alerts ?? []).map(a => a.sms_hash) : []);
     const localRows = demo ? await platformBridge.getUnparsedSms(smsOwnerKey, true) : [];
     for (const item of candidates) {
+      if (item.previewOnly) continue;
       const parsed = parseSmsV1(item.body, {
         sender: item.sender,
         received_at: item.received_at || new Date().toISOString(),

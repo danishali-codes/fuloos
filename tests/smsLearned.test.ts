@@ -249,3 +249,27 @@ test("a private DIB-like format extracts held-out names, merchants, dates and la
     assert.notEqual(other.parsed_by, "learned:" + template.id);
   }
 });
+
+test("known transaction evidence prevents conflicting learned matches", () => {
+  for (const [action, opposite, direction, txnType] of [
+    ["Cash withdrawal", "Cash deposit", "debit", "cash_withdrawal"],
+    ["Cash deposit", "Cash withdrawal", "credit", "transfer_in"],
+    ["Debit alert", "Credit alert", "debit", "purchase"],
+    ["Credit alert", "Debit alert", "credit", "transfer_in"],
+    ["Credit", "Debit", "credit", "transfer_in"],
+    ["Debit", "Credit", "debit", "purchase"],
+  ] as const) {
+    const body = action + " USD 25.50";
+    const start = body.indexOf("25.50");
+    const template = buildLearnedTemplateFromSpans({sender:"DIB", body, amountSpan:{start,end:start+5},direction,txnType});
+    const parse = (body: string, sender = "DIB", t = template) => parseSmsV1(body, {sender, received_at:"2026-11-10", learned_templates:[t]}).parsed_by;
+    const learned = "learned:" + template.id;
+    assert.equal(parse(body), learned);
+    assert.notEqual(parse(body.replace(action, opposite)), learned);
+    assert.notEqual(parse(body, "OTHER"), learned);
+    assert.notEqual(parse("OTP 880012 for " + body), learned);
+    assert.notEqual(parse("Available balance USD 25.50"), learned);
+    assert.notEqual(parse(body, "DIB", {...template, direction: direction === "credit" ? "debit" : "credit"}), learned);
+    if (action === "Cash withdrawal") assert.notEqual(parse(body, "DIB", {...template, txn_type:"purchase"}), learned);
+  }
+});

@@ -21,6 +21,7 @@ import { accountCurrency, money, type Account } from "./domain";
 
 export interface TeachSmsTarget {
   samples?: TeachSmsTarget[];
+  previewOnly?: boolean;
   accountId?: string;
   currency?: string;
   id?: number;
@@ -476,6 +477,7 @@ export function TeachSmsModal({
 
         <p className="muted"><ShieldCheck size={14} /> {uiText("New formats are saved only on this device.")}</p>
 
+        {eligible.some(item => item.previewOnly) && <p>Older encrypted examples can preview a format. Their original message identifiers are unavailable for staging.</p>}
         <section aria-label="Extracted examples" style={{overflowWrap: "anywhere", minWidth: 0}}>
           <strong>{matches.length} of {target.samples?.length ?? 1} messages match</strong>
           {matches.slice(0, 5).map((row, i) => <p key={i}>

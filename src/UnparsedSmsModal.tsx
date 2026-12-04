@@ -16,6 +16,7 @@ import { clusterUnparsedSms } from "./sms/cluster";
 import {
   encryptClusterPayload,
   generatePairingPassphrase,
+  encryptedSampleReceipts,
   type EncryptedClusterPayload,
 } from "./sms/e2eCrypto";
 
@@ -72,6 +73,7 @@ export function UnparsedSmsModal({
           count: c.count,
           newest_received_at: c.newest_received_at,
           sample_bodies: c.sample_bodies,
+          sample_receipts: encryptedSampleReceipts(c.sample_bodies, c.items),
         };
         const enc = await encryptClusterPayload(payload, passphrase);
         envelopes.push({

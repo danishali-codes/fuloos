@@ -192,3 +192,56 @@ test("teach a skipped group at 320px and retry a local dismissal after staging",
   expect(state.other).toEqual([]);
   expect(state.items).toEqual([]);
 });
+
+test("signed-in teaching keeps the private matcher on device through reload", async ({page}) => {
+  const writes: Array<{path:string; data:unknown}> = [];
+  let reads = 0;
+  await page.route("**/fixture-api/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "POST") writes.push({path, data:route.request().postDataJSON()});
+    else if (path.endsWith("/templates")) reads++;
+    await route.fulfill({json:{}});
+  });
+  await page.route("**/src/client.ts*", async route => {
+    const response = await route.fetch();
+    const source = (await response.text()).replace(/export const backend = [\s\S]*?;\n/, `
+      export const backend = {
+        kind:"supabase", url:"https://synthetic.invalid",
+        getSession:async()=>({token:"synthetic", user:{id:"fixture-owner", email:"owner@example.test", verified:true}}),
+        subscribe:()=>()=>{}, probeCollection:async()=>true, list:async()=>[],
+        load:async()=>(await import("/src/demo.ts")).demoLedger(),
+        loadCapturedAlerts:async()=>({alerts:[],supported:true}),
+        loadLearnedTemplates:async()=>{await fetch("/fixture-api/templates");return {templates:[],supported:true}},
+        upsertLearnedTemplate:async t=>fetch("/fixture-api/templates",{method:"POST",body:JSON.stringify(t)}),
+        createCapturedAlertsMany:async rows=>{await fetch("/fixture-api/alerts",{method:"POST",body:JSON.stringify(rows)});return rows.map(r=>({...r,id:"fixture-alert"}))},
+        hasCapturedAlertHash:async()=>true
+      };\n`);
+    await route.fulfill({response,body:source});
+  });
+  const body = "Card movement 27.58 USD | Ref: Onyx Bakery | 2026-11-16 | Customer Sable Quill, sable@example.test";
+  await page.route("**/src/mobile/platformBridge.ts*", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response,body:await response.text()+`
+      platformBridge.getUnparsedSms = async()=>[{id:7,sender:"DIB",body:${JSON.stringify(body)},sms_hash:"fixture-hash",received_at:"2026-11-16T12:00:00Z"}];
+    `});
+  });
+  await page.setViewportSize({width:320,height:740});
+  await page.goto("http://127.0.0.1:4184/?apk=1");
+  await page.locator(".m-dock-pill").getByRole("button",{name:/More/}).click();
+  await page.getByRole("button",{name:/Unparsed SMS/}).click();
+  await page.getByRole("button",{name:"Teach Fuloos",exact:true}).click();
+  const dialog = page.getByRole("dialog",{name:"Teach this message format"});
+  await expect(dialog.getByRole("region",{name:"Extracted examples"})).toContainText("Onyx Bakery");
+  await dialog.getByRole("button",{name:"Save format"}).click();
+  await expect(dialog).toHaveCount(0);
+  const beforeReload = reads;
+  await page.reload();
+  await expect.poll(()=>reads).toBeGreaterThan(beforeReload);
+  const local = await page.evaluate(async()=>{
+    const {platformBridge} = await import("/src/mobile/platformBridge.ts");
+    return platformBridge.getLearnedTemplates("https://synthetic.invalid|fixture-owner");
+  });
+  expect(local).toHaveLength(1);
+  expect(writes.map(w=>w.path)).toEqual(["/fixture-api/alerts"]);
+  expect(JSON.stringify(writes)).not.toMatch(/Sable|Quill|example\.test|skeleton|field_map/i);
+});

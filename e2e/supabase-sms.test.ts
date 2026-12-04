@@ -68,11 +68,11 @@ test("taught alerts confirm owner-visible hashes and recover a partial write", a
   const start = body.indexOf("27.58");
   const template = buildLearnedTemplateFromSpans({body, sender:"DIB", amountSpan:{start,end:start+5}, direction:"debit", txnType:"purchase"});
   // Seed an existing remote record directly in the disposable fixture. The app only reads it.
-  const auth = await owner.signUp(`legacy-${randomUUID()}@example.test`, randomUUID());
-  assert.ok(auth.session);
+  const session = await owner.getSession();
+  assert.ok(session);
   const seed = await fetch("http://127.0.0.1:54321/rest/v1/fuloos_learned_templates", {
-    method: "POST", headers: {apikey: key, Authorization: `Bearer ${auth.session.token}`, "Content-Type": "application/json"},
-    body: JSON.stringify({...template, user_id: auth.session.user.id}),
+    method: "POST", headers: {apikey: key, Authorization: `Bearer ${session.token}`, "Content-Type": "application/json"},
+    body: JSON.stringify({...template, user_id: session.user.id}),
   });
   assert.equal(seed.status, 201);
   assert.equal((await other.loadLearnedTemplates()).templates.length, 0);
