@@ -414,7 +414,7 @@ export function parseSmsV1(text: string, ctx: ParseContext): ParsedSmsV1 {
   }
 
   // Layer 1: Learned templates (Phase 3)
-  if (!ctx.disable_learned_templates && ctx.learned_templates?.length && !isBalanceOnlyNotice(norm)) {
+  if (!ctx.disable_learned_templates && ctx.learned_templates?.length) {
     const learnedFn = registeredLearnedMatcher ?? matchLearnedTemplates;
     const learnedHit = learnedFn(
       rawText,

@@ -7,6 +7,7 @@
 import { isSupportedCurrency } from "../currency.ts";
 import { cleanName, smsAmountToMinor, splitMerchant } from "../ledger/sms.ts";
 import { extractCardLast4, normalizeSender } from "../mobile/smsLinks.ts";
+import { isBalanceOnlyNotice } from "./bankTemplates.ts";
 import { sha256Hex } from "./hash.ts";
 import {
   makeMoney,
@@ -519,7 +520,9 @@ function slotRegexBody(slot: LearnedSlotKind, isLast: boolean): string {
 /** Compile a `LearnedTemplate` into a tolerant RegExp with named slot capture groups. */
 export function compileLearnedTemplateRegex(template: LearnedTemplate): RegExp {
   const tokens = template.pattern.tokens;
-  let src = "^\\s*";
+  const amountKey = template.field_map.amount;
+  const hasAmount = tokens.some(t => t.kind === "slot" && `s_${t.index}` === amountKey);
+  let src = hasAmount ? "^(?<before_amount>\\s*" : "^\\s*";
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
     if (tok.kind === "literal") {
@@ -529,6 +532,7 @@ export function compileLearnedTemplateRegex(template: LearnedTemplate): RegExp {
         .replace(/\s+/g, "\\s+");
       src += escaped;
     } else {
+      if (`s_${tok.index}` === amountKey) src += ")";
       const isLast = i === tokens.length - 1;
       const body = slotRegexBody(tok.slot, isLast);
       src += `(?<s_${tok.index}>${body})`;
@@ -608,6 +612,12 @@ export function matchLearnedTemplates(
 
     const amountRaw = getField("amount");
     if (!amountRaw) continue;
+    // A balance notice can contain a genuine, separately taught movement before
+    // the balance clause. Reject selections inside the notice itself.
+    if (isBalanceOnlyNotice(norm)) {
+      const prefix = m.groups.before_amount ?? "";
+      if (isBalanceOnlyNotice(prefix) || !getField("balance")) continue;
+    }
 
     const curRaw = getField("currency");
     const currency = (curRaw ? normalizeCurrencyToken(curRaw) : null) ?? accCurr;
