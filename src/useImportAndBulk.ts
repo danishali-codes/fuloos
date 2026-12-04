@@ -109,7 +109,7 @@ export function useImportAndBulk({
         ...l,
         transactions: [
           ...l.transactions.map((t) => byId.get(t.id) ?? t),
-          ...rows.map((row) => ({ ...row, id: demoId() })),
+          ...rows.map((row) => ({ id: demoId(), ...row })),
         ],
       }));
       progress(rows.length);

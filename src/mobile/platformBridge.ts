@@ -113,6 +113,7 @@ interface FuloosSmsPluginInterface {
   }): Promise<{ ok: boolean }>;
   authStorageRemoveItem(options: { key: string }): Promise<{ ok: boolean }>;
   getPendingAuthCallback(): Promise<{ url: string | null }>;
+  getHandledSmsHashes(options: { ownerKey?: string }): Promise<{ hashes: string[] }>;
   markHashesProcessed(options: {
     ownerKey?: string;
     entries: Array<{
@@ -506,6 +507,11 @@ export const platformBridge = {
     } catch {
       /* ignore */
     }
+  },
+
+  async getHandledSmsHashes(ownerKey?: string): Promise<string[]> {
+    if (!isNativePlatform() || getPlatform() !== "android") return [];
+    return (await FuloosSmsNative.getHandledSmsHashes({ ownerKey })).hashes;
   },
 
   async markHashesProcessed(

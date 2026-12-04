@@ -271,6 +271,11 @@ class FuloosSmsPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun getHandledSmsHashes(call: PluginCall) {
+        call.resolve(JSObject().put("hashes", JSArray(db.handledSmsHashes(resolveOwnerKey(call)))))
+    }
+
+    @PluginMethod
     fun markHashesProcessed(call: PluginCall) {
         val ownerKey = resolveOwnerKey(call)
         val entriesArr = call.getArray("entries") ?: JSArray()

@@ -326,6 +326,13 @@ class FuloosLocalDb private constructor(context: Context) :
     }
 
     @Synchronized
+    fun handledSmsHashes(ownerKey: String): List<String> =
+        readableDatabase.rawQuery(
+            "SELECT sms_hash FROM processed_sms WHERE owner_key = ? AND status NOT IN ('skipped', 'unparsed')",
+            arrayOf(ownerKey),
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+
+    @Synchronized
     fun markProcessed(entries: List<ProcessedEntry>, ownerKey: String = getActiveOwnerKey()) {
         if (ownerKey.isBlank() || entries.isEmpty()) return
         val now = System.currentTimeMillis()
@@ -343,7 +350,11 @@ class FuloosLocalDb private constructor(context: Context) :
                     put("status", entry.status)
                     put("processed_at", now)
                 }
-                db.insertWithOnConflict("processed_sms", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                // A concurrent scan must never downgrade an imported or staged receipt.
+                val conflict = if (entry.status == "skipped" || entry.status == "unparsed") {
+                    SQLiteDatabase.CONFLICT_IGNORE
+                } else SQLiteDatabase.CONFLICT_REPLACE
+                db.insertWithOnConflict("processed_sms", null, cv, conflict)
             }
             db.setTransactionSuccessful()
         } finally {

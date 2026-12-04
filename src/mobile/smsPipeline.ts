@@ -529,10 +529,8 @@ export function prepareEngineState(ctx: SmsEngineContext): PreparedEngineState {
  * Pure, deterministic, and privacy-preserving (never mutates inputs or leaks raw SMS text).
  */
 export interface ProcessSmsOptions {
-  /** Bypass OTP/declined/promo fast-exits (used when the user rescues a skipped SMS). */
-  ignoreNonTxFilters?: boolean;
-  /** Bypass processed-hash / existing-key deduplication (used when rescuing a skipped SMS). */
-  ignoreDuplicates?: boolean;
+  /** Message text with an incidental reference token removed for parsing only. */
+  parserBody?: string;
   /** Route directly to a specific account link (used when rescuing a skipped SMS). */
   forceLink?: SmsAccountLink;
 }
@@ -569,7 +567,7 @@ export function processSingleSms(
   }
 
   // Primary de-duplication by SMS identity hash (sender + body + timestamp to the minute).
-  if (!options.ignoreDuplicates && prepared.seenSmsHashes.has(smsHash)) {
+  if (prepared.seenSmsHashes.has(smsHash)) {
     return {
       action: "skip",
       skipReason: "Already processed this SMS.",
@@ -588,9 +586,7 @@ export function processSingleSms(
       topSuggestions: [],
     };
   }
-  if (!options.ignoreDuplicates) {
-    prepared.seenSmsHashes.add(smsHash);
-  }
+  prepared.seenSmsHashes.add(smsHash);
 
   const prelimAccount = ctx.accounts.find((a) => a.id === preliminaryLink.account_id);
   const prelimAccCurrency = normalizeCurrencyCode(prelimAccount?.currency);
@@ -603,14 +599,13 @@ export function processSingleSms(
       ? uaeToday(new Date(raw.timestampMs))
       : uaeToday();
 
-  const parsedV1 = parseSmsV1(raw.body, {
+  const parsedV1 = parseSmsV1(options.parserBody ?? raw.body, {
     sender: raw.sender,
     received_at: receivedAtIso,
     sms_hash: smsHash,
     link_bank_template: preliminaryLink.bank_template,
     learned_templates: ctx.learnedTemplates,
     account_currency: prelimAccCurrency,
-    ignore_non_tx_filters: options.ignoreNonTxFilters,
   });
 
   const bank = parsedV1.bank.id;
@@ -624,7 +619,6 @@ export function processSingleSms(
 
   // Only otp, declined, and promo may skip silently (unless user rescued this SMS).
   if (
-    !options.ignoreNonTxFilters &&
     (parsedV1.kind === "otp" ||
       parsedV1.kind === "declined" ||
       parsedV1.kind === "promo")
@@ -663,13 +657,10 @@ export function processSingleSms(
   // - Otherwise -> unparsed (saved locally in FuloosLocalDb.unparsed_sms "Couldn't read" list)
   if (parsedV1.kind !== "transaction" || !parsedV1.amount || !parsedV1.direction) {
     if (
-      options.ignoreNonTxFilters ||
       parsedV1.warnings.includes("low_confidence_parse")
     ) {
       const cardNote = finalCard ? ` · Card ••${finalCard}` : "";
-      const notes = `From ${bank ?? normalizeSender(raw.sender)} SMS${cardNote} · ${
-        options.ignoreNonTxFilters ? "rescued from skipped" : "needs review"
-      }`;
+      const notes = `From ${bank ?? normalizeSender(raw.sender)} SMS${cardNote} · needs review`;
       const stubTx: ImportTransaction = {
         date: parsedV1.date ?? receivedDate,
         account_id: link.account_id,
@@ -974,7 +965,6 @@ export function processSingleSms(
 
   let action: SmsDecisionAction = "needs_review";
   if (
-    !options.ignoreNonTxFilters &&
     !possibleDuplicate &&
     !cannotFullyPrice &&
     !isTransferLikeReview &&
@@ -998,7 +988,7 @@ export function processSingleSms(
     merchantClean,
     maskedPreview,
     transaction,
-    duplicate: options.ignoreDuplicates ? false : possibleDuplicate,
+    duplicate: possibleDuplicate,
     confidence: Math.round(confidence * 1000) / 1000,
     decidedBy,
     topSuggestions,
@@ -1010,28 +1000,25 @@ export function processSingleSms(
   };
 }
 
-/**
- * Re-parse a skipped/unparsed SMS that the user explicitly chose to rescue
- * (for example, an SMS wrongly classified as an OTP, promotion, declined, or duplicate).
- * Bypasses non-transaction filters and deduplication, returning a reviewable transaction
- * decision (or a reviewable stub if no amount could be extracted).
- */
+/** Remove only incidental OTP reference identifiers. Real authorization, promotion,
+ * decline and balance clauses still pass through the normal parser filters. */
 export function rescueSkippedSms(
   raw: RawNativeSms,
   targetLink: SmsAccountLink,
   ctx: SmsEngineContext,
+  prepared = prepareEngineState(ctx),
 ): SmsDecision {
-  const rescueCtx: SmsEngineContext = {
-    ...ctx,
-    existingKeys: [],
-    processedSmsHashes: [],
-  };
-  const prepared = prepareEngineState(rescueCtx);
-  return processSingleSms(raw, rescueCtx, prepared, {
-    ignoreNonTxFilters: true,
-    ignoreDuplicates: true,
+  return processSingleSms(raw, ctx, prepared, {
+    parserBody: raw.body
+      .replace(/\bref(?:erence)?[.:#\s-]+OTP[-#]\d+\b/gi, "")
+      .replace(/[.!]\s*(?:never|do not) share your (?:OTP|one[- ]time password)(?: with anyone)?[.!]?\s*$/i, "."),
     forceLink: targetLink,
   });
+}
+
+export function canImportSms(d: SmsDecision): boolean {
+  return !d.duplicate && d.parsedV1?.kind === "transaction" &&
+    Number.isSafeInteger(d.transaction?.amount) && (d.transaction?.amount ?? 0) > 0;
 }
 
 const SKIP_BUCKET_META: Record<
@@ -1120,9 +1107,9 @@ export function groupBackfillForReview(
   let latestTs = -Infinity;
 
   for (const d of decisions) {
-    if (d.duplicate && d.action === "skip") {
+    if (d.duplicate) {
       duplicateCount++;
-      const cat = inferSkipCategory(d);
+      const cat = "duplicate";
       const list = skipBucketMap.get(cat);
       if (list) list.push(d);
       else skipBucketMap.set(cat, [d]);

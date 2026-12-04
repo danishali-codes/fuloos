@@ -792,3 +792,38 @@ test("SupabaseBackend RPCs and Edge Functions preserve contracts and errors", as
     /Account deletion isn't enabled on the server yet/,
   );
 });
+
+test("SMS inbox fallback keeps identities across partial writes and retries", async () => {
+  const saved = new Map<string, Record<string, unknown>>();
+  let interrupt = true;
+  const f = createFixture((url, init, body) => {
+    if (url.pathname === "/auth/v1/token") return json(makeAuthPayload());
+    assert.equal(url.pathname, "/rest/v1/fuloos_captured_alerts");
+    if (url.searchParams.has("on_conflict")) return json({ code: "42P10", message: "partial index" }, 400);
+    if (init.method === "GET") return json([...saved.keys()].map(sms_hash => ({ sms_hash })));
+    const rows = body as Array<Record<string, unknown>>;
+    if (saved.size === 100 && interrupt) {
+      interrupt = false;
+      return json({ message: "Interrupted" }, 400);
+    }
+    for (const row of rows) {
+      assert.match(String(row.id), /^[a-f0-9-]{36}$/);
+      assert.ok(row.sms_hash);
+      assert.equal(saved.has(String(row.sms_hash)), false);
+      saved.set(String(row.sms_hash), row);
+    }
+    return json(rows);
+  });
+  await f.backend.signIn("danish@example.test", "secret123");
+  const alerts = Array.from({ length: 120 }, (_, index) => ({
+    sms_hash: "test-hash-" + index, source: "sms_native" as const, status: "pending" as const,
+    subject: "Synthetic DIB", raw_text: "", parsed_type: "expense" as const,
+    parsed_amount: 1250, parsed_date: "2026-11-01", parsed_payee: "Sample",
+    parsed_notes: "", account_hint: "", created_at_iso: "2026-11-01T00:00:00Z",
+  }));
+  await assert.rejects(f.backend.createCapturedAlertsMany(alerts));
+  assert.equal(saved.size, 100);
+  assert.equal((await f.backend.createCapturedAlertsMany(alerts)).length, 20);
+  assert.equal((await f.backend.createCapturedAlertsMany(alerts)).length, 0);
+  assert.equal(saved.size, 120);
+});

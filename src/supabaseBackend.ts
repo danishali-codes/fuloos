@@ -1,3 +1,4 @@
+import { smsRecordId } from "./sms/hash.ts";
 import {
   createClient,
   type Session as SupabaseSession,
@@ -1756,20 +1757,23 @@ export class SupabaseBackend implements FuloosBackend {
             .insert(prepared)
             .select("*");
 
-      // Graceful fallback if the server hasn't applied the sms_hash unique index yet
-      if (res.error && hasSmsHashes && /sms_hash|conflict|column/i.test(res.error.message || "")) {
-        const stripped = prepared.map((row) => {
-          const copy = { ...row };
-          delete copy.sms_hash;
-          delete copy.batch_id;
-          delete copy.merchant_key;
-          delete copy.txn_type;
-          return copy;
-        });
-        res = await this.client
-          .from("fuloos_captured_alerts")
-          .insert(stripped)
-          .select("*");
+      // Older installations have a partial unique index that PostgREST cannot
+      // infer as an upsert target. Keep the hashes on every write so a racing
+      // insert still meets the database's uniqueness constraint.
+      if (hasSmsHashes && res.error?.code === "42P10") {
+        const existing = await this.client.from("fuloos_captured_alerts")
+          .select("sms_hash").eq("user_id", session.user.id)
+          .in("sms_hash", chunk.map(row => row.sms_hash!));
+        if (existing.error) throw this.toError(existing.error, existing.status);
+        const seen = new Set(existing.data.map(row => row.sms_hash));
+        const pending = prepared.filter(row => !seen.has(row.sms_hash)).map(row => ({
+          ...row, id: smsRecordId(session.user.id, String(row.sms_hash)),
+        }));
+        if (!pending.length) {
+          onProgress?.(offset + chunk.length, alerts.length);
+          continue;
+        }
+        res = await this.client.from("fuloos_captured_alerts").insert(pending).select("*");
       }
       if (res.error) {
         throw this.toError(res.error, res.status, {
