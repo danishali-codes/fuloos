@@ -1712,6 +1712,14 @@ export class SupabaseBackend implements FuloosBackend {
     return this.save("capture_tokens", patch, id);
   }
 
+  async hasCapturedAlertHash(hash: string): Promise<boolean> {
+    if (!this.session) throw new Error("Please sign in.");
+    const { data, error, status } = await this.client.from("fuloos_captured_alerts")
+      .select("sms_hash").eq("user_id", this.session.user.id).eq("sms_hash", hash).maybeSingle();
+    if (error) throw this.toError(error, status);
+    return data?.sms_hash === hash;
+  }
+
   async loadCapturedAlerts(): Promise<{
     alerts: CapturedAlert[];
     supported: boolean;

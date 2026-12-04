@@ -445,7 +445,8 @@ class FuloosSmsPlugin : Plugin() {
     fun dismissUnparsedSms(call: PluginCall) {
         val ownerKey = resolveOwnerKey(call)
         val id = call.getLong("id") ?: -1L
-        val ok = if (id > 0L) db.dismissUnparsedSms(id, ownerKey) else false
+        val hash = call.getString("smsHash").orEmpty()
+        val ok = if (hash.isNotBlank()) db.finishTaughtSms(hash, ownerKey) else db.dismissUnparsedSms(id, ownerKey)
         call.resolve(JSObject().put("ok", ok))
     }
 

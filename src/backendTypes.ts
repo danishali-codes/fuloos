@@ -356,6 +356,7 @@ export interface FuloosBackend {
     id: string,
     patch: { enabled?: boolean; default_account_id?: string | null },
   ): Promise<CaptureTokenInfo>;
+  hasCapturedAlertHash?(hash: string): Promise<boolean>;
   loadCapturedAlerts(): Promise<{
     alerts: CapturedAlert[];
     supported: boolean;

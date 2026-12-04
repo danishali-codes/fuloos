@@ -171,9 +171,9 @@ test("teach a skipped group at 320px and retry a local dismissal after staging",
   await teach.click();
   const button = (name: string | RegExp) => dialog.getByRole("button",{name,exact:typeof name === "string"});
   await button(/^Amount/).click();
-  await button("41.23").click();
+  await button(/^19\.45/).click();
   await button(/^Balance/).click();
-  await button("8200.34").click();
+  await button("7800.22").click();
   await expect(dialog.getByText("3 of 3 messages match")).toBeVisible();
   const previews = dialog.getByRole("region",{name:"Extracted examples"});
   await expect(previews).toContainText("Onyx Bakery");

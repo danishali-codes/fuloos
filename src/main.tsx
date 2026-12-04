@@ -88,7 +88,7 @@ import {
   type UnparsedSmsItem,
 } from "./mobile/platformBridge";
 import { computeSmsHash } from "./mobile/smsPipeline";
-import { normalizeSender, type SmsAccountLink } from "./mobile/smsLinks";
+import type { SmsAccountLink } from "./mobile/smsLinks";
 import { useNativeMobile } from "./mobile/useNativeMobile";
 import { LearnedTemplatesSection } from "./LearnedTemplatesSection";
 import type { TeachSmsTarget } from "./TeachSmsModal";
@@ -1875,7 +1875,7 @@ function App() {
         fresh.push({
           ...d,
           raw_text: "",
-          id: `demo-staged-${Date.now()}-${i}`,
+          id: d.sms_hash ? `demo-staged-${d.sms_hash}` : `demo-staged-${Date.now()}-${i}`,
         });
       });
       if (fresh.length) {
@@ -2041,8 +2041,8 @@ function App() {
     const defaultAccCurr = target.currency ?? accountCurrency(ledger.accounts.find(a => a.id === target.accountId) ?? ledger.accounts[0]);
     const candidates = target.samples ?? [target];
     const seen = new Set<string>();
-    const known = new Set((ledger.captured_alerts ?? []).map(a => a.sms_hash));
-    const localRows = await platformBridge.getUnparsedSms(smsOwnerKey, demo);
+    const known = new Set(demo ? (ledger.captured_alerts ?? []).map(a => a.sms_hash) : []);
+    const localRows = demo ? await platformBridge.getUnparsedSms(smsOwnerKey, true) : [];
     for (const item of candidates) {
       const parsed = parseSmsV1(item.body, {
         sender: item.sender,
@@ -2088,16 +2088,19 @@ function App() {
       };
       if (!known.has(hash)) {
         const count = await handleStageToInbox([draft]);
-        if (count === 0 && (!backend || !(await backend.loadCapturedAlerts()).alerts.some(a => a.sms_hash === hash))) {
+        const verified = !demo && backend?.hasCapturedAlertHash
+          ? await backend.hasCapturedAlertHash(hash)
+          : count > 0 || Boolean(backend && (await backend.loadCapturedAlerts()).alerts.some(a => a.sms_hash === hash));
+        if (!verified) {
           throw new Error("Could not verify the saved alert. Retry to continue.");
         }
         if (count > 0) await platformBridge.recordTemplateHit(template.id, smsOwnerKey);
         known.add(hash);
       }
-      const local = localRows.find(row => row.sms_hash === hash || (item.id !== undefined && row.id === item.id));
-      if (local) {
-        if (!await platformBridge.dismissUnparsedSms(local.id, smsOwnerKey, demo)) throw new Error("Alert saved. Retry to finish removing the reviewed message.");
-        setUnparsedSmsItems(prev => prev.filter(row => row.id !== local.id));
+      const local = localRows.find(row => row.sms_hash === hash);
+      if (local || !demo) {
+        if (!await platformBridge.finishTaughtSms(hash, local?.id, smsOwnerKey, demo)) throw new Error("Alert saved. Retry to finish removing the reviewed message.");
+        setUnparsedSmsItems(prev => prev.filter(row => row.sms_hash !== hash));
       }
     }
     const refreshed = await platformBridge.getLearnedTemplates(smsOwnerKey);
@@ -2418,9 +2421,7 @@ function App() {
         smsOwnerKey={smsOwnerKey}
         onTeachUnparsedSms={(items) => {
           setActiveEncryptedClusterId(null);
-          const links = smsLinks.filter(link => link.enabled && link.senders.some(sender => normalizeSender(sender) === normalizeSender(items[0].sender)));
-          const account = links.length === 1 ? ledger.accounts.find(a => a.id === links[0].account_id) : undefined;
-          setTeachSmsTarget({...items[0], samples: items, accountId: account?.id, currency: accountCurrency(account)});
+          setTeachSmsTarget({...items[0], samples: items});
         }}
         teachSmsTarget={teachSmsTarget}
         setTeachSmsTarget={target => { setActiveEncryptedClusterId(null); setTeachSmsTarget(target); }}
@@ -2841,9 +2842,7 @@ function App() {
               onSaveRule={(rule) => saveRule(rule)}
               onTeachSms={(target, meta) => {
                 setActiveEncryptedClusterId(meta?.encryptedClusterId ?? null);
-                const links = smsLinks.filter(link => link.enabled && link.senders.some(sender => normalizeSender(sender) === normalizeSender(target.sender)));
-                const account = links.length === 1 ? ledger.accounts.find(a => a.id === links[0].account_id) : undefined;
-                setTeachSmsTarget({...target, accountId: account?.id, currency: accountCurrency(account)});
+                setTeachSmsTarget(target);
               }}
               onDismissUnparsedItems={handleDismissUnparsedMany}
               onUploadEncryptedClusters={handleUploadEncryptedClusters}

@@ -15,8 +15,9 @@ import {
 } from "./sms/learned";
 import type { LearnedTemplate, SmsTxnType } from "./sms/types";
 
+import { extractCardLast4, matchSmsToLink, type SmsAccountLink } from "./mobile/smsLinks";
 import { parseSmsV1 } from "./sms/parse";
-import { money } from "./domain";
+import { accountCurrency, money, type Account } from "./domain";
 
 export interface TeachSmsTarget {
   samples?: TeachSmsTarget[];
@@ -109,15 +110,25 @@ function renderSkeletonChips(skeleton: string) {
 
 export function TeachSmsModal({
   target,
+  accounts,
+  links,
+  fallbackCurrency,
   busy = false,
   onSave,
   onClose,
 }: {
   target: TeachSmsTarget;
+  accounts: Account[];
+  links: SmsAccountLink[];
+  fallbackCurrency: string;
   busy?: boolean;
   onSave: (template: LearnedTemplate, target: TeachSmsTarget) => Promise<void> | void;
   onClose: () => void;
 }) {
+  const [chosenId, setChosenId] = useState(target.accountId ?? (accounts.length === 1 ? accounts[0].id : ""));
+  const chosenAccount = accounts.find(a => a.id === chosenId);
+  const needsAccount = !chosenId && accounts.length > 1;
+  const currency = chosenAccount ? accountCurrency(chosenAccount) : target.currency ?? fallbackCurrency;
   const dialog = useRef<HTMLDialogElement>(null);
 
   const initial = useMemo(
@@ -224,16 +235,19 @@ export function TeachSmsModal({
     txnType,
   ]);
 
+  const eligible = useMemo(() => (target.samples ?? [target]).filter(sample =>
+    !chosenId || matchSmsToLink(sample.sender, extractCardLast4(sample.body, null), links)?.account_id === chosenId
+  ), [chosenId, links, target]);
   const matches = useMemo(() => {
     if (!previewTemplate) return [];
-    return (target.samples ?? [target]).flatMap(sample => {
+    return eligible.flatMap(sample => {
       const parsed = parseSmsV1(sample.body, {
         sender: sample.sender, received_at: sample.received_at ?? new Date().toISOString(),
-        account_currency: target.currency, learned_templates: [previewTemplate],
+        account_currency: currency, learned_templates: [previewTemplate],
       });
       return parsed.kind === "transaction" && parsed.amount && parsed.parsed_by === `learned:${previewTemplate.id}` ? [parsed] : [];
     });
-  }, [previewTemplate, target]);
+  }, [previewTemplate, eligible, currency]);
   const [saveError, setSaveError] = useState("");
   const spanText = (sp: TextSpan | null) =>
     sp ? initial.normalizedText.slice(sp.start, sp.end) : "";
@@ -242,7 +256,7 @@ export function TeachSmsModal({
     if (!previewTemplate || saving || busy) return;
     setSaving(true);
     try {
-      await onSave(previewTemplate, target);
+      await onSave(previewTemplate, {...target, samples: eligible, currency, accountId: chosenId || undefined});
       onClose();
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Could not save this format.");
@@ -282,13 +296,20 @@ export function TeachSmsModal({
         </button>
       </div>
 
-      <div style={{ display: "grid", gap: "14px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "14px" }}>
         <p className="muted" style={{ margin: 0, fontSize: "0.88rem" }}>
           {uiText(
             "Tap a field below, then tap the matching word in the SMS. Tap adjacent words to include a multi-word merchant.",
           )}
         </p>
 
+        {!target.accountId && accounts.length > 1 && <label>
+          Linked account
+          <select value={chosenId} onChange={e => setChosenId(e.target.value)} disabled={saving}>
+            <option value="">Select an account</option>
+            {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>}
         {/* Active role selector tabs */}
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
           {(["amount", "merchant", "date", "balance"] as RoleKey[]).map((role) => {
@@ -422,7 +443,7 @@ export function TeachSmsModal({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "1fr 1fr",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))",
             gap: "12px",
             alignItems: "end",
           }}
@@ -529,7 +550,7 @@ export function TeachSmsModal({
           <button
             type="button"
             className="primary"
-            disabled={!matches.length || saving || busy}
+            disabled={needsAccount || !matches.length || saving || busy}
             onClick={() => void handleSave()}
           >
             {saving ? (

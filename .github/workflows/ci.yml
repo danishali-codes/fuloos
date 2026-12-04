@@ -83,6 +83,7 @@ jobs:
           supabase init --workdir "$project"
           mkdir -p "$project/supabase/migrations"
           cp e2e/fixtures/sms-transactions.sql "$project/supabase/migrations/20260101000000_sms_fixture.sql"
+          cp supabase/migrations/20261201000000_sms_triage_and_e2e_sync.sql "$project/supabase/migrations/"
           supabase start --workdir "$project" -x studio,logflare,vector,edge-runtime,imgproxy,realtime,storage-api,postgres-meta,supavisor
           export FULOOS_LOCAL_ANON_KEY="$(supabase status --workdir "$project" -o json | jq -er .ANON_KEY)"
           node --experimental-strip-types --test e2e/supabase-sms.test.ts
