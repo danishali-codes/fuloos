@@ -1,3 +1,4 @@
+import { smsRecordId } from "./sms/hash.ts";
 import {
   createClient,
   type Session as SupabaseSession,
@@ -1302,6 +1303,7 @@ export class SupabaseBackend implements FuloosBackend {
     values: Omit<RecordTypes[K], "id">[],
     progress: (saved: number, records: RecordTypes[K][]) => void,
     shouldContinue: () => boolean = () => true,
+    confirmExistingSms = false,
   ): Promise<void> {
     const session = this.session;
     if (!session) throw new Error("Please sign in.");
@@ -1317,10 +1319,21 @@ export class SupabaseBackend implements FuloosBackend {
           session.user.id,
         ),
       );
-      const { data, error, status } = await this.client
-        .from(`fuloos_${table}`)
-        .insert(prepared)
-        .select("*");
+      const collection = this.client.from(`fuloos_${table}`);
+      const ids = prepared.map(row => row.id);
+      if (confirmExistingSms && (table !== "transactions" ||
+          ids.some(id => typeof id !== "string" || !id) || new Set(ids).size !== ids.length)) {
+        throw new Error("Cannot confirm an SMS batch without distinct transaction IDs.");
+      }
+      let { data, error, status } = confirmExistingSms
+        ? await collection.upsert(prepared, { onConflict: "id", ignoreDuplicates: true }).select("*")
+        : await collection.insert(prepared).select("*");
+      if (confirmExistingSms && !error && data?.length !== chunk.length) {
+        // A replay can return fewer rows, including zero. Confirm the whole
+        // owner-scoped batch and retain any edits made after the original save.
+        ({ data, error, status } = await collection.select("*")
+          .eq("user_id", session.user.id).in("id", ids));
+      }
       if (error) {
         throw this.toError(error, status, { table, batch: true });
       }
@@ -1328,7 +1341,8 @@ export class SupabaseBackend implements FuloosBackend {
       if (
         !Array.isArray(rows) ||
         rows.length !== chunk.length ||
-        rows.some((r) => !r?.id)
+        rows.some((r) => !r?.id) ||
+        (confirmExistingSms && !ids.every(id => rows.some(row => row.id === id)))
       ) {
         throw new Error(
           "The server returned an unexpected batch result. Reload the ledger before retrying.",
@@ -1756,20 +1770,23 @@ export class SupabaseBackend implements FuloosBackend {
             .insert(prepared)
             .select("*");
 
-      // Graceful fallback if the server hasn't applied the sms_hash unique index yet
-      if (res.error && hasSmsHashes && /sms_hash|conflict|column/i.test(res.error.message || "")) {
-        const stripped = prepared.map((row) => {
-          const copy = { ...row };
-          delete copy.sms_hash;
-          delete copy.batch_id;
-          delete copy.merchant_key;
-          delete copy.txn_type;
-          return copy;
-        });
-        res = await this.client
-          .from("fuloos_captured_alerts")
-          .insert(stripped)
-          .select("*");
+      // Older installations have a partial unique index that PostgREST cannot
+      // infer as an upsert target. Keep the hashes on every write so a racing
+      // insert still meets the database's uniqueness constraint.
+      if (hasSmsHashes && res.error?.code === "42P10") {
+        const existing = await this.client.from("fuloos_captured_alerts")
+          .select("sms_hash").eq("user_id", session.user.id)
+          .in("sms_hash", chunk.map(row => row.sms_hash!));
+        if (existing.error) throw this.toError(existing.error, existing.status);
+        const seen = new Set(existing.data.map(row => row.sms_hash));
+        const pending = prepared.filter(row => !seen.has(row.sms_hash)).map(row => ({
+          ...row, id: smsRecordId(session.user.id, String(row.sms_hash)),
+        }));
+        if (!pending.length) {
+          onProgress?.(offset + chunk.length, alerts.length);
+          continue;
+        }
+        res = await this.client.from("fuloos_captured_alerts").insert(pending).select("*");
       }
       if (res.error) {
         throw this.toError(res.error, res.status, {

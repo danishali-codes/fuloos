@@ -178,6 +178,7 @@ import {
   groupBackfillForReview,
   prepareEngineState,
   rescueSkippedSms,
+  canImportSms,
 } from "../src/mobile/smsPipeline.ts";
 
 test("full backup export & parseAndValidateBackup accept sms_native staged alerts with triage/FX metadata", async () => {
@@ -292,11 +293,18 @@ test("groupBackfillForReview produces categorised skip buckets and rescueSkipped
   assert.equal(rescued.transaction.date, "2026-11-12");
   assert.match(rescued.transaction.payee, /sample rewards cafe/i);
 
-  // Rescuing a balance notice with no tx amount still yields a reviewable stub (never silently dropped)
+  // A real balance notice stays excluded.
   const rescuedStub = rescueSkippedSms(balanceSms, link, ctx);
-  assert.equal(rescuedStub.action, "needs_review");
-  assert.ok(rescuedStub.transaction);
-  assert.equal(rescuedStub.transaction.amount, 0);
+  assert.equal(rescuedStub.skipCategory, "balance_notice");
+  assert.equal(rescuedStub.transaction, undefined);
+  for (const raw of [trueOtp, declinedSms, promoSms, balanceSms]) {
+    assert.equal(canImportSms(rescueSkippedSms(raw, link, ctx)), false);
+  }
+  const state = prepareEngineState(ctx);
+  assert.equal(canImportSms(rescueSkippedSms(falsePositiveOtp, link, ctx, state)), true);
+  assert.equal(rescueSkippedSms(falsePositiveOtp, link, ctx, state).skipCategory, "duplicate");
+  assert.equal(rescueSkippedSms(falsePositiveOtp, link, { ...ctx,
+    processedSmsHashes: [rescued.smsHash] }).skipCategory, "duplicate");
 });
 
 test("credit card bill payment SMS can be labelled as a Transfer with smart From -> To defaults", () => {

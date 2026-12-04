@@ -1,4 +1,4 @@
-import { Suspense, lazy, type ReactNode } from "react";
+import { Suspense, lazy, useState, useEffect, type ReactNode } from "react";
 import { planAccountDeletion } from "./accountDeletion";
 import { BulkEdit } from "./BulkEdit";
 import { BudgetEditorModal, type BudgetDraft } from "./BudgetsView";
@@ -44,7 +44,7 @@ import type {
   InboxDryRunSenderStats,
   UnparsedSmsItem,
 } from "./mobile/platformBridge";
-import type { SmsAccountLink } from "./mobile/smsLinks";
+import { normalizeSender, type SmsAccountLink } from "./mobile/smsLinks";
 import type { LearnedTemplate } from "./sms/types";
 
 const CsvImport = lazy(() =>
@@ -250,6 +250,7 @@ export function AppModals({
     source?: string,
     onSaved?: (n: number) => void,
     paired?: Transaction[],
+    confirmExistingSms?: boolean,
   ) => Promise<void>;
   createCategories: (
     rows: Omit<Category, "id">[],
@@ -293,6 +294,8 @@ export function AppModals({
   restoreBackup: (backup: FuloosBackup, mode: RestoreMode) => Promise<void>;
   security?: ReactNode;
 }) {
+  const [savedGroup, setSavedGroup] = useState<{ items: UnparsedSmsItem[]; link: SmsAccountLink } | null>(null);
+  useEffect(() => { if (!smsAutoCaptureOpen) setSavedGroup(null); }, [smsAutoCaptureOpen]);
   return (
     <>
       {settingsOpen && (
@@ -625,16 +628,18 @@ export function AppModals({
             learning={learningStore}
             links={smsLinks}
             learnedTemplates={learnedTemplates}
+            backendKind={demo ? "supabase" : (backend?.kind ?? "supabase")}
+            savedGroup={savedGroup}
             initialAccountId={smsAutoCaptureAccountId}
             onLinksChange={onSmsLinksChange}
             onImportTransactions={(rows, progress, source, onSaved) =>
-              importTransactions(rows, progress, source, onSaved)
+              importTransactions(rows, progress, source, onSaved, [], true)
             }
             onStageToInbox={onStageToInbox}
             onOpenTriageInbox={onOpenTriageInbox}
             onUnparsedAdded={onUnparsedAdded}
             onOpenCaptureAlerts={() => setCaptureAlertsOpen(true)}
-            onClose={() => setSmsAutoCaptureOpen(false)}
+            onClose={() => { setSavedGroup(null); setSmsAutoCaptureOpen(false); }}
           />
         </Suspense>
       )}
@@ -728,6 +733,12 @@ export function AppModals({
           busy={busy}
           onDismiss={onDismissUnparsedSms}
           onDismissMany={onDismissUnparsedMany}
+          reviewAction={items => smsLinks.filter(link => link.enabled &&
+            link.senders.some(sender => normalizeSender(sender) === normalizeSender(items[0].sender)))
+            .map(link => <button type="button" className="secondary compact-btn" key={link.id}
+              disabled={busy} onClick={() => { setUnparsedSmsOpen(false); setSavedGroup({ items, link }); setSmsAutoCaptureOpen(true); }}>
+              Review for {ledger.accounts.find(a => a.id === link.account_id)?.name ?? link.senders[0]}
+            </button>)}
           onTeach={onTeachUnparsedSms}
           onUploadEncryptedClusters={onUploadEncryptedClusters}
           onClose={() => {

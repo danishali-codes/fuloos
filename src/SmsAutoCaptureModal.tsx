@@ -3,8 +3,6 @@ import {
   BatteryCharging,
   Bell,
   Check,
-  ChevronDown,
-  ChevronRight,
   CreditCard,
   History,
   Inbox,
@@ -35,12 +33,14 @@ import {
 } from "./ledger/learning";
 import type { LearningStore } from "./ledger/learningStore";
 import { ALL_SMS_BANKS } from "./sms/bankTemplates";
+import { smsRecordId } from "./sms/hash";
 import { clusterUnparsedSms } from "./sms/cluster";
 import type { LearnedTemplate } from "./sms/types";
 import { buildAlertDraftsFromDecisions } from "./triageInbox";
 import {
   platformBridge,
   type SmsPermissionStatus,
+  type UnparsedSmsItem,
 } from "./mobile/platformBridge";
 import {
   createDefaultSmsLink,
@@ -61,7 +61,8 @@ import {
   type RawNativeSms,
   type SmsDecision,
   type SmsEngineContext,
-  type SmsSkipCategory,
+  canImportSms,
+  computeSmsHash,
 } from "./mobile/smsPipeline";
 
 type ModalView = "overview" | "link_form" | "backfill";
@@ -80,6 +81,8 @@ export function SmsAutoCaptureModal({
   links,
   learnedTemplates = [],
   initialAccountId,
+  savedGroup,
+  backendKind,
   onLinksChange,
   onImportTransactions,
   onStageToInbox,
@@ -95,6 +98,8 @@ export function SmsAutoCaptureModal({
   links: SmsAccountLink[];
   learnedTemplates?: LearnedTemplate[];
   initialAccountId?: string;
+  backendKind: "supabase" | "pocketbase";
+  savedGroup?: { items: UnparsedSmsItem[]; link: SmsAccountLink } | null;
   onLinksChange: (next: SmsAccountLink[]) => Promise<void>;
   onImportTransactions: (
     rows: ImportTransaction[],
@@ -167,12 +172,6 @@ export function SmsAutoCaptureModal({
   const [rescuedByHash, setRescuedByHash] = useState<
     Record<string, SmsDecision>
   >({});
-  const [expandedSkipBuckets, setExpandedSkipBuckets] = useState<
-    Set<SmsSkipCategory>
-  >(new Set());
-  const [showAllInSkipBucket, setShowAllInSkipBucket] = useState<
-    Set<SmsSkipCategory>
-  >(new Set());
   const [groupCategories, setGroupCategories] = useState<
     Record<string, string>
   >({});
@@ -366,9 +365,14 @@ export function SmsAutoCaptureModal({
     }
   }
 
+  useEffect(() => {
+    if (savedGroup) void runHistoricalScan(savedGroup.link, links, savedGroup.items);
+  }, [savedGroup]);
+
   async function runHistoricalScan(
     targetLink: SmsAccountLink,
     activeLinks: SmsAccountLink[] = links,
+    savedItems?: UnparsedSmsItem[],
   ) {
     setBackfillLink(targetLink);
     setView("backfill");
@@ -379,17 +383,17 @@ export function SmsAutoCaptureModal({
     setBackfillRawByHash({});
     setBackfillEngineCtx(null);
     setRescuedByHash({});
-    setExpandedSkipBuckets(new Set());
-    setShowAllInSkipBucket(new Set());
     setGroupCategories({});
     setError("");
     setStatusMsg("");
 
     try {
-      const allMessages: RawNativeSms[] = [];
+      const allMessages: RawNativeSms[] = (savedItems ?? []).map(item => ({
+        sender: item.sender, body: item.body, timestampMs: Date.parse(item.received_at),
+      }));
       let offset = 0;
       const pageSize = 500;
-      while (true) {
+      while (!savedItems) {
         const page = await platformBridge.readHistoricalSms(targetLink.senders, {
           sinceTimestampMs: 0,
           limit: pageSize,
@@ -406,6 +410,15 @@ export function SmsAutoCaptureModal({
       // Sort oldest -> newest for consistent duplicate checks & balance ordering.
       allMessages.sort((a, b) => a.timestampMs - b.timestampMs);
 
+      const transactionIds = new Set(ledger.transactions.map(t => t.id));
+      const processedSmsHashes = [
+        ...await platformBridge.getHandledSmsHashes(owner),
+        ...(ledger.captured_alerts ?? []).flatMap(a => a.sms_hash ? [a.sms_hash] : []),
+      ];
+      for (const raw of allMessages) {
+        const hash = computeSmsHash(raw);
+        if (transactionIds.has(smsRecordId(targetLink.account_id, hash, backendKind))) processedSmsHashes.push(hash);
+      }
       const ctx: SmsEngineContext = {
         links: [targetLink, ...activeLinks.filter((l) => l.id !== targetLink.id)],
         accounts: ledger.accounts.map((a) => ({
@@ -432,6 +445,7 @@ export function SmsAutoCaptureModal({
           targetLink.account_id,
         ),
         learnedTemplates,
+        processedSmsHashes,
       };
 
       const prepared = prepareEngineState(ctx);
@@ -466,6 +480,9 @@ export function SmsAutoCaptureModal({
         ) {
           bodyByHash.set(d.smsHash, m.body);
         }
+        if (savedItems && d.transaction && !d.duplicate) {
+          return { ...d, action: "unparsed" as const, skipCategory: "unparsed" as const };
+        }
         return d;
       });
 
@@ -483,7 +500,7 @@ export function SmsAutoCaptureModal({
           sms_hash: d.smsHash,
           body: bodyByHash.get(d.smsHash) || "",
         }));
-      if (unparsedPayload.length > 0) {
+      if (!savedItems && unparsedPayload.length > 0) {
         const clustered = clusterUnparsedSms(unparsedPayload);
         setBackfillUnparsedSummary({
           messages: unparsedPayload.length,
@@ -511,27 +528,43 @@ export function SmsAutoCaptureModal({
     }
   }
 
-  function toggleSkipBucket(category: SmsSkipCategory) {
-    setExpandedSkipBuckets((prev) => {
-      const next = new Set(prev);
-      if (next.has(category)) next.delete(category);
-      else next.add(category);
-      return next;
-    });
+  const reviewGroups = useMemo(() => {
+    if (!backfillSummary || !backfillLink || !backfillEngineCtx) return [];
+    const prepared = prepareEngineState(backfillEngineCtx);
+    const rows = backfillSummary.skippedBuckets.flatMap(bucket => bucket.decisions.map(original => {
+      const raw = backfillRawByHash[original.smsHash];
+      const excluded = original.duplicate || ["other_card", "unlinked_sender"].includes(bucket.category);
+      const d = !excluded && raw ? rescueSkippedSms(raw, backfillLink, backfillEngineCtx, prepared) : original;
+      const label = d.duplicate ? "Duplicate" : excluded ? "Different account" :
+        canImportSms(d) ? "Ready" : ["otp", "declined", "promo", "balance_notice"].includes(d.skipCategory ?? "")
+        ? "Non-transaction alert" : "Needs amount or format review";
+      return { d, label, body: raw?.body ?? d.maskedPreview, sender: d.sender,
+        received_at: new Date(d.timestampMs).toISOString(), sms_hash: d.smsHash };
+    }));
+    return clusterUnparsedSms(rows);
+  }, [backfillSummary, backfillLink, backfillEngineCtx, backfillRawByHash]);
+
+  function exclusionSummary(included: number) {
+    const excluded = backfillAllDecisions.length - included;
+    if (!excluded) return "";
+    const counts = new Map<string, number>();
+    for (const group of reviewGroups) {
+      for (const { label } of group.items) {
+        if (label !== "Ready") counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+    }
+    const details = [...counts].map(([label, count]) => count + " " + label.toLowerCase());
+    return ` ${excluded} messages excluded. ${details.join(" · ")}`;
   }
 
-  function toggleRescueDecision(decision: SmsDecision) {
-    if (!backfillLink || !backfillEngineCtx) return;
-    setRescuedByHash((prev) => {
-      if (prev[decision.smsHash]) {
-        const next = { ...prev };
-        delete next[decision.smsHash];
-        return next;
+  function selectRescues(decisions: SmsDecision[], include: boolean) {
+    setRescuedByHash(previous => {
+      const next = { ...previous };
+      for (const d of decisions) {
+        if (include && canImportSms(d)) next[d.smsHash] = d;
+        else delete next[d.smsHash];
       }
-      const raw = backfillRawByHash[decision.smsHash];
-      if (!raw) return prev;
-      const rescued = rescueSkippedSms(raw, backfillLink, backfillEngineCtx);
-      return { ...prev, [decision.smsHash]: rescued };
+      return next;
     });
   }
 
@@ -546,7 +579,7 @@ export function SmsAutoCaptureModal({
       ...backfillSummary.lowConfidenceItems,
       ...rescuedList,
     ].filter((d) => {
-      if (!d.transaction) return false;
+      if (!d.transaction || d.duplicate) return false;
       if (minDate && d.transaction.date < minDate) return false;
       return true;
     });
@@ -574,11 +607,12 @@ export function SmsAutoCaptureModal({
           accountId: backfillLink.account_id,
           status: "review",
         })),
+        owner,
       );
       const stagedHashes = new Set(parsedDecisions.map((d) => d.smsHash));
       const nonStaged = backfillAllDecisions
         .filter(
-          (d) => !stagedHashes.has(d.smsHash) && d.skipCategory !== "other_card",
+          (d) => !d.duplicate && !stagedHashes.has(d.smsHash) && d.skipCategory !== "other_card",
         )
         .map((d) => ({
           smsHash: d.smsHash,
@@ -586,15 +620,15 @@ export function SmsAutoCaptureModal({
           accountId: backfillLink.account_id,
           status: d.action === "unparsed" ? "unparsed" : "skipped",
         }));
-      if (nonStaged.length) {
-        await platformBridge.markHashesProcessed(nonStaged);
+      if (!savedGroup && nonStaged.length) {
+        await platformBridge.markHashesProcessed(nonStaged, owner);
       }
 
       const scannedNewestTs = backfillAllDecisions.reduce(
         (max, d) => Math.max(max, d.timestampMs || 0),
         0,
       );
-      if (scannedNewestTs > (backfillLink.last_synced_at || 0)) {
+      if (!savedGroup && scannedNewestTs > (backfillLink.last_synced_at || 0)) {
         const updatedLinks = linksRef.current.map((l) =>
           l.id === backfillLink.id
             ? {
@@ -610,7 +644,7 @@ export function SmsAutoCaptureModal({
       }
 
       setStatusMsg(
-        `Sent ${stagedCount} transactions to your Triage Inbox (no SMS text uploaded). Sort them anytime on desktop or mobile!`,
+        `Sent ${stagedCount} transactions to your Triage Inbox (no SMS text uploaded). ${exclusionSummary(stagedCount).trim()}`,
       );
       setImportProgress(null);
       setView("overview");
@@ -636,7 +670,7 @@ export function SmsAutoCaptureModal({
     const backfillLinkSnapshot = backfillLink;
 
     for (const d of backfillSummary.readyToImport) {
-      if (!d.transaction) continue;
+      if (!d.transaction || !canImportSms(d)) continue;
       if (minDate && d.transaction.date < minDate) continue;
       toImport.push({
         decision: d,
@@ -651,7 +685,7 @@ export function SmsAutoCaptureModal({
         ? null
         : groupCategories[g.key] || null;
       for (const d of g.decisions) {
-        if (!d.transaction) continue;
+        if (!d.transaction || !canImportSms(d)) continue;
         if (minDate && d.transaction.date < minDate) continue;
         const tx: ImportTransaction = {
           ...d.transaction,
@@ -681,28 +715,17 @@ export function SmsAutoCaptureModal({
       }
     }
 
-    let skippedZeroAmountRescued = 0;
     for (const d of Object.values(rescuedByHash)) {
-      if (!d.transaction) continue;
+      if (!d.transaction || !canImportSms(d)) continue;
       if (minDate && d.transaction.date < minDate) continue;
-      if (d.transaction.amount <= 0) {
-        skippedZeroAmountRescued++;
-        continue;
-      }
-      toImport.push({
-        decision: d,
-        tx: forceUncategorised
-          ? { ...d.transaction, category_id: null }
-          : d.transaction,
-      });
+      toImport.push({ decision: d, tx: forceUncategorised ? { ...d.transaction, category_id: null } : d.transaction });
     }
 
+    const missingCount = backfillSummary.lowConfidenceItems.filter(d => !canImportSms(d)).length;
+    const outcome = exclusionSummary(toImport.length) +
+      (missingCount ? ` ${missingCount} parsed rows need amount review in Triage Inbox.` : "");
     if (!toImport.length) {
-      setError(
-        skippedZeroAmountRescued > 0
-          ? "Rescued messages with no detected amount need to be sent to Triage Inbox so you can enter the amount."
-          : "No new transactions to import for the selected range.",
-      );
+      setError("No valid new transactions to import." + outcome);
       return;
     }
 
@@ -737,6 +760,7 @@ export function SmsAutoCaptureModal({
               accountId: backfillLinkSnapshot.account_id,
               status: "imported",
             })),
+            owner,
           );
 
           const chunkExamples = newlySaved
@@ -750,7 +774,7 @@ export function SmsAutoCaptureModal({
             const nonImportedEntries = backfillDecisionsSnapshot
               .filter(
                 (d) =>
-                  !importedHashes.has(d.smsHash) &&
+                  !d.duplicate && !importedHashes.has(d.smsHash) &&
                   d.skipCategory !== "other_card",
               )
               .map((d) => ({
@@ -759,11 +783,11 @@ export function SmsAutoCaptureModal({
                 accountId: backfillLinkSnapshot.account_id,
                 status: "skipped",
               }));
-            if (nonImportedEntries.length) {
-              await platformBridge.markHashesProcessed(nonImportedEntries);
+            if (!savedGroup && nonImportedEntries.length) {
+              await platformBridge.markHashesProcessed(nonImportedEntries, owner);
             }
 
-            if (scannedNewestTs > (backfillLinkSnapshot.last_synced_at || 0)) {
+            if (!savedGroup && scannedNewestTs > (backfillLinkSnapshot.last_synced_at || 0)) {
               const updatedLinks = linksRef.current.map((l) =>
                 l.id === backfillLinkSnapshot.id
                   ? {
@@ -786,7 +810,7 @@ export function SmsAutoCaptureModal({
 
     try {
       await onImportTransactions(
-        toImport.map((item) => item.tx),
+        toImport.map(({ decision, tx }) => ({ ...tx, id: smsRecordId(tx.account_id, decision.smsHash, backendKind) })),
         (done) => setImportProgress({ done, total: toImport.length }),
         "SMS backfill:",
         onSaved,
@@ -795,8 +819,8 @@ export function SmsAutoCaptureModal({
 
       setStatusMsg(
         demo
-          ? `Imported ${toImport.length} transactions from ${backfillLinkSnapshot.senders.join(", ")}. Future SMS messages will now be captured automatically.`
-          : `Queued ${toImport.length} transactions from ${backfillLinkSnapshot.senders.join(", ")} for import. Hashes and catch-up sync will finalize automatically as each batch saves.`,
+          ? `Imported ${toImport.length} transactions from ${backfillLinkSnapshot.senders.join(", ")}. Future SMS messages will now be captured automatically.` + outcome
+          : `Queued ${toImport.length} transactions from ${backfillLinkSnapshot.senders.join(", ")} for import. Hashes and catch-up sync will finalize automatically as each batch saves.` + outcome,
       );
       setImportProgress(null);
       setView("overview");
@@ -1341,7 +1365,7 @@ export function SmsAutoCaptureModal({
                 type="button"
                 className="secondary"
                 disabled={busy}
-                onClick={() => setView("overview")}
+                onClick={() => savedGroup ? onClose() : setView("overview")}
               >
                 {uiText("Back")}
               </button>
@@ -1388,10 +1412,12 @@ export function SmsAutoCaptureModal({
                 0,
                 totalSkippedRaw - rescuedCount,
               );
-              const totalToInclude =
-                backfillSummary.readyToImport.length +
-                backfillSummary.lowConfidenceItems.length +
-                rescuedCount;
+              const minDate = onlySinceOpeningDate ? backfillAccount?.opening_date : undefined;
+              const included = [...backfillSummary.readyToImport, ...backfillSummary.lowConfidenceItems,
+                ...Object.values(rescuedByHash)].filter(d => d.transaction && !d.duplicate &&
+                  (!minDate || d.transaction.date >= minDate));
+              const totalToInclude = included.filter(canImportSms).length;
+              const totalToStage = included.length;
               return (
               <>
                 <div className="sms-backfill-stats">
@@ -1450,326 +1476,36 @@ export function SmsAutoCaptureModal({
                   </div>
                 )}
 
-                {backfillSummary.skippedBuckets.length > 0 && (
-                  <div
-                    className="sms-skip-breakdown"
-                    style={{
-                      border: "1px solid var(--border)",
-                      borderRadius: "12px",
-                      padding: "12px 14px",
-                      background: "var(--surface)",
-                      display: "grid",
-                      gap: "8px",
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "8px",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <div>
-                        <strong style={{ fontSize: "0.9rem" }}>
-                          {uiText("Why")} {totalSkippedRaw}{" "}
-                          {totalSkippedRaw === 1
-                            ? uiText("message was skipped")
-                            : uiText("messages were skipped")}
-                        </strong>
-                        <p className="muted small" style={{ margin: "2px 0 0" }}>
-                          {uiText(
-                            "Expand any category to inspect locally on this device and uncheck any message Fuloos skipped by mistake.",
-                          )}
-                        </p>
-                      </div>
-                      {rescuedCount > 0 && (
-                        <span
-                          style={{
-                            fontSize: "0.75rem",
-                            fontWeight: 700,
-                            padding: "3px 9px",
-                            borderRadius: "999px",
-                            background: "rgba(16, 185, 129, 0.14)",
-                            color: "#047857",
-                          }}
-                        >
-                          {rescuedCount}{" "}
-                          {rescuedCount === 1
-                            ? uiText("rescued")
-                            : uiText("rescued")}
-                        </span>
-                      )}
-                    </div>
+                {reviewGroups.length > 0 && <section className="sms-skip-breakdown">
+                  <h4>Review skipped messages</h4>
+                  <p className="muted small">Select recognized transactions by sender and format. OTPs, declined payments, promotions and balance notices stay excluded.</p>
+                  {reviewGroups.map(group => {
+                    const ready = group.items.filter(row => row.label === "Ready").map(row => row.d);
+                    const selected = ready.filter(d => rescuedByHash[d.smsHash]).length;
+                    const counts = new Map<string, number>();
+                    for (const row of group.items) counts.set(row.label, (counts.get(row.label) ?? 0) + 1);
+                    return <article key={group.cluster_hash} style={{padding: "10px 0", borderTop: "1px solid var(--border)", overflowWrap: "anywhere"}}>
+                      <strong>{group.sender_display} · {group.count} messages</strong>
+                      <p>{group.items[0].d.maskedPreview}</p>
+                      <p>{[...counts].map(([label, count]) => count + " " + label.toLowerCase()).join(" · ")}</p>
+                      {ready.length > 0 && <button type="button" className="secondary" onClick={() => selectRescues(ready, selected !== ready.length)}>
+                        {selected === ready.length ? "Clear selection" : "Select " + ready.length + " ready"} ({selected} selected)
+                      </button>}
+                      <details><summary>Preview messages</summary>
+                        {group.items.map(({ d, label, body }, i) => <div key={i} style={{padding: "8px 0"}}>
+                          <strong>{label}</strong> {d.skipReason}
+                          {label === "Ready" && d.transaction && <label className="sms-checkbox-row">
+                            <input type="checkbox" checked={Boolean(rescuedByHash[d.smsHash])} onChange={e => selectRescues([d], e.target.checked)} />
+                            {money(d.transaction.amount, d.accountCurrency)} · {d.transaction.date} · {d.transaction.payee}
+                          </label>}
+                          <p>{body}</p>
+                        </div>)}
+                      </details>
+                    </article>;
+                  })}
+                </section>}
 
-                    <div style={{ display: "grid", gap: "6px" }}>
-                      {backfillSummary.skippedBuckets.map((bucket) => {
-                        const isOpen = expandedSkipBuckets.has(bucket.category);
-                        const bucketRescuedCount = bucket.decisions.filter((d) =>
-                          Boolean(rescuedByHash[d.smsHash]),
-                        ).length;
-                        const showAll = showAllInSkipBucket.has(
-                          bucket.category,
-                        );
-                        const visibleDecisions = showAll
-                          ? bucket.decisions
-                          : bucket.decisions.slice(0, 30);
-
-                        return (
-                          <div
-                            key={bucket.category}
-                            style={{
-                              border: "1px solid var(--border)",
-                              borderRadius: "10px",
-                              background: "var(--bg)",
-                              overflow: "hidden",
-                            }}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => toggleSkipBucket(bucket.category)}
-                              aria-expanded={isOpen}
-                              style={{
-                                width: "100%",
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: "10px",
-                                padding: "9px 12px",
-                                background: "transparent",
-                                border: "none",
-                                textAlign: "left",
-                                cursor: "pointer",
-                                color: "inherit",
-                              }}
-                            >
-                              <span
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: "8px",
-                                  flexWrap: "wrap",
-                                }}
-                              >
-                                {isOpen ? (
-                                  <ChevronDown size={15} />
-                                ) : (
-                                  <ChevronRight size={15} />
-                                )}
-                                <strong style={{ fontSize: "0.86rem" }}>
-                                  {uiText("Found")} {bucket.count}{" "}
-                                  {bucket.count === 1
-                                    ? uiText(bucket.label)
-                                    : uiText(bucket.pluralLabel)}
-                                </strong>
-                                <span
-                                  className="muted"
-                                  style={{ fontSize: "0.78rem" }}
-                                >
-                                  — {uiText(bucket.description)}
-                                </span>
-                              </span>
-                              <span
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: "6px",
-                                  flexShrink: 0,
-                                }}
-                              >
-                                {bucketRescuedCount > 0 && (
-                                  <span
-                                    style={{
-                                      fontSize: "0.72rem",
-                                      fontWeight: 700,
-                                      padding: "2px 7px",
-                                      borderRadius: "999px",
-                                      background: "rgba(16, 185, 129, 0.14)",
-                                      color: "#047857",
-                                    }}
-                                  >
-                                    {bucketRescuedCount} {uiText("rescued")}
-                                  </span>
-                                )}
-                                <span
-                                  className="muted"
-                                  style={{
-                                    fontSize: "0.76rem",
-                                    fontWeight: 600,
-                                  }}
-                                >
-                                  {isOpen ? uiText("Hide") : uiText("Review")}
-                                </span>
-                              </span>
-                            </button>
-
-                            {isOpen && (
-                              <div
-                                style={{
-                                  borderTop: "1px solid var(--border)",
-                                  padding: "8px 12px",
-                                  display: "grid",
-                                  gap: "8px",
-                                  background: "var(--surface)",
-                                }}
-                              >
-                                {visibleDecisions.map((d) => {
-                                  const rescued = rescuedByHash[d.smsHash];
-                                  const isSkipped = !rescued;
-                                  const rawBody =
-                                    backfillRawByHash[d.smsHash]?.body ||
-                                    d.maskedPreview;
-                                  const dateLabel =
-                                    d.timestampMs > 0
-                                      ? new Date(
-                                          d.timestampMs,
-                                        ).toLocaleDateString()
-                                      : "";
-                                  return (
-                                    <div
-                                      key={d.smsHash}
-                                      style={{
-                                        border: isSkipped
-                                          ? "1px solid var(--border)"
-                                          : "1px solid rgba(16, 185, 129, 0.55)",
-                                        background: isSkipped
-                                          ? "var(--bg)"
-                                          : "rgba(16, 185, 129, 0.06)",
-                                        borderRadius: "8px",
-                                        padding: "8px 10px",
-                                        display: "grid",
-                                        gap: "5px",
-                                      }}
-                                    >
-                                      <div
-                                        style={{
-                                          display: "flex",
-                                          alignItems: "flex-start",
-                                          justifyContent: "space-between",
-                                          gap: "10px",
-                                        }}
-                                      >
-                                        <label
-                                          className="sms-checkbox-row"
-                                          style={{
-                                            fontSize: "0.8rem",
-                                            fontWeight: 600,
-                                            cursor: "pointer",
-                                            width: "auto",
-                                          }}
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            checked={isSkipped}
-                                            onChange={() =>
-                                              toggleRescueDecision(d)
-                                            }
-                                          />
-                                          <span>
-                                            {isSkipped
-                                              ? uiText("Skip (uncheck to include)")
-                                              : uiText("Rescued — will include")}
-                                          </span>
-                                        </label>
-                                        <span
-                                          className="muted"
-                                          style={{
-                                            fontSize: "0.74rem",
-                                            whiteSpace: "nowrap",
-                                          }}
-                                        >
-                                          {d.sender}
-                                          {d.cardLast4
-                                            ? ` · ••${d.cardLast4}`
-                                            : ""}
-                                          {dateLabel ? ` · ${dateLabel}` : ""}
-                                        </span>
-                                      </div>
-
-                                      <div
-                                        style={{
-                                          fontSize: "0.8rem",
-                                          lineHeight: 1.4,
-                                          wordBreak: "break-word",
-                                          opacity: isSkipped ? 0.85 : 1,
-                                        }}
-                                      >
-                                        {rawBody}
-                                      </div>
-
-                                      {isSkipped && d.skipReason && (
-                                        <div
-                                          className="muted"
-                                          style={{ fontSize: "0.74rem" }}
-                                        >
-                                          {uiText("Reason:")} {d.skipReason}
-                                        </div>
-                                      )}
-
-                                      {rescued?.transaction && (
-                                        <div
-                                          style={{
-                                            fontSize: "0.78rem",
-                                            color: "#047857",
-                                            fontWeight: 600,
-                                            display: "flex",
-                                            flexWrap: "wrap",
-                                            gap: "6px",
-                                            alignItems: "center",
-                                          }}
-                                        >
-                                          <Check size={13} />
-                                          {rescued.transaction.amount > 0 ? (
-                                            <span>
-                                              {uiText("Parsed:")}{" "}
-                                              {money(
-                                                rescued.transaction.amount,
-                                                rescued.accountCurrency,
-                                              )}{" "}
-                                              ·{" "}
-                                              {rescued.transaction.payee ||
-                                                uiText("Transaction")}{" "}
-                                              ({rescued.transaction.date})
-                                            </span>
-                                          ) : (
-                                            <span>
-                                              {uiText(
-                                                "No amount detected automatically — send to Triage Inbox to enter the amount.",
-                                              )}
-                                            </span>
-                                          )}
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })}
-
-                                {!showAll && bucket.decisions.length > 30 && (
-                                  <button
-                                    type="button"
-                                    className="secondary compact-btn"
-                                    onClick={() =>
-                                      setShowAllInSkipBucket((prev) => {
-                                        const next = new Set(prev);
-                                        next.add(bucket.category);
-                                        return next;
-                                      })
-                                    }
-                                  >
-                                    {uiText("Show all")} {bucket.decisions.length}{" "}
-                                    {uiText(bucket.pluralLabel)}
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
+                {backfillSummary.lowConfidenceItems.some(d => !canImportSms(d)) && <p role="status">Rows with a missing amount or possible duplicate are excluded from ledger import. Review missing amounts in Triage Inbox.</p>}
                 {backfillSummary.merchantGroups.length > 0 && (
                   <div className="sms-merchant-review">
                     <h4>
@@ -1868,7 +1604,7 @@ export function SmsAutoCaptureModal({
                     type="button"
                     className="secondary"
                     disabled={busy}
-                    onClick={() => setView("overview")}
+                    onClick={() => savedGroup ? onClose() : setView("overview")}
                   >
                     {uiText("Back")}
                   </button>
@@ -1896,10 +1632,10 @@ export function SmsAutoCaptureModal({
                       <button
                         type="button"
                         className="primary"
-                        disabled={busy || totalToInclude === 0}
+                        disabled={busy || totalToStage === 0}
                         onClick={() => void handleStageBackfillToInbox()}
                       >
-                        <Inbox size={15} /> {uiText("Send")} {totalToInclude}{" "}
+                        <Inbox size={15} /> {uiText("Send")} {totalToStage}{" "}
                         {uiText("to Triage Inbox")}
                       </button>
                     </>
