@@ -132,3 +132,63 @@ test("Android shell reviews a saved format without advancing the history waterma
   );
   expect(stored[0].last_synced_at).toBe(0);
 });
+
+test("teach a skipped group at 320px and retry a local dismissal after staging", async ({ page }) => {
+  await page.setViewportSize({width: 320, height: 740});
+  const link = {...createDefaultSmsLink("usd_travel", ["DIB"], "DIB"), id: "teach-link"};
+  const bodies = [
+    "Dear Juniper Vale, card movement 41.23 | Ref: Ember Shop | 2026-11-14 | Bal 8200.34",
+    "Dear Aster, card movement 27.58 | Ref: Onyx Bakery | 2026-11-16 | Bal 7950.22",
+    "Dear Rowan, card movement 19.45 | Ref: Fir Shop | 2026-11-17 | Bal 7800.22",
+  ];
+  const messages = bodies.map((body, i) => ({body, sender: "DIB", id: String(i), timestampMs: Date.UTC(2026,10,18,i)}));
+  messages.push({...messages[0], id:"ready", body:"DIB Debit Card XX1234 was used for AED 12.50 at SAMPLE CAFE. Ref OTP-5555."});
+  const local = messages.slice(0,3).map((m,i) => ({...m, id:i+10, sms_hash: computeSmsHash(m), received_at: new Date(m.timestampMs).toISOString()}));
+  await page.addInitScript(link => localStorage.setItem("fuloos.mobile.smsLinks.v1:demo",JSON.stringify([link])), link);
+  await page.route("**/src/mobile/platformBridge.ts*", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, body: await response.text() + `
+      let local = ${JSON.stringify(local)}, attempts = 0;
+      platformBridge.getUnparsedSms = async owner => owner === "demo" ? local : [];
+      platformBridge.dismissUnparsedSms = async (id, owner) => {
+        if (owner !== "demo" || ++attempts === 2) return false;
+        local = local.filter(row => row.id !== id); return true;
+      };
+      platformBridge.readHistoricalSms = async () => ({messages:${JSON.stringify(messages)}, hasMore:false});
+    `});
+  });
+  await page.goto("http://127.0.0.1:4184/");
+  await page.getByRole("button", {name:/explore the demo/i}).click();
+  await page.getByRole("button", {name:"More", exact:true}).click();
+  await page.getByRole("button", {name:/SMS Auto-Capture/}).click();
+  await page.getByRole("button", {name:"Backfill", exact:true}).click();
+  await page.getByRole("button", {name:/Select 1 ready/}).click();
+  const teach = page.getByRole("button", {name:"Teach Fuloos",exact:true});
+  await teach.click();
+  const dialog = page.getByRole("dialog", {name:"Teach this message format"});
+  await dialog.getByRole("button", {name:"Cancel",exact:true}).click();
+  await expect(page.getByRole("button",{name:/Clear selection.*1 selected/})).toBeVisible();
+  await teach.click();
+  const button = (name: string | RegExp) => dialog.getByRole("button",{name,exact:typeof name === "string"});
+  await button(/^Amount/).click();
+  await button("41.23").click();
+  await button(/^Balance/).click();
+  await button("8200.34").click();
+  await expect(dialog.getByText("3 of 3 messages match")).toBeVisible();
+  const previews = dialog.getByRole("region",{name:"Extracted examples"});
+  await expect(previews).toContainText("Onyx Bakery");
+  await expect(previews).toContainText("7,950.22");
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await button("Save format").click();
+  await expect(dialog.getByRole("alert")).toContainText("Retry");
+  await button("Save format").click();
+  await expect(dialog).toHaveCount(0);
+  const state = await page.evaluate(async () => {
+    const {platformBridge} = await import("/src/mobile/platformBridge.ts");
+    return {templates: await platformBridge.getLearnedTemplates("demo"), other: await platformBridge.getLearnedTemplates("other"), items:await platformBridge.getUnparsedSms("demo")};
+  });
+  expect(state.templates[0].hits).toBe(3);
+  expect(JSON.stringify(state.templates)).not.toMatch(/Juniper|Ember|Aster|Onyx/);
+  expect(state.other).toEqual([]);
+  expect(state.items).toEqual([]);
+});

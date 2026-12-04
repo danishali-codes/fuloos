@@ -229,3 +229,23 @@ test("learnedStore persists, increments hit counts, and deletes templates cleanl
   const loaded3 = await listWebLearnedTemplates(owner);
   assert.equal(loaded3.length, 0);
 });
+
+test("a private DIB-like format extracts held-out names, merchants, dates and larger balances in the linked currency", () => {
+  const body = "Dear Juniper Vale, card movement 41.23 | Ref: Ember Shop | 2026-11-14 | Bal 8200.34";
+  const span = (text: string) => ({start: body.indexOf(text), end: body.indexOf(text) + text.length});
+  const template = buildLearnedTemplateFromSpans({body, sender: "DIB", direction: "debit", txnType: "purchase",
+    amountSpan: span("41.23"), merchantSpan: span("Ember Shop"), dateSpan: span("2026-11-14"), balanceSpan: span("8200.34")});
+  const parse = (text: string, sender = "DIB") => parseSmsV1(text, {sender, received_at: "2026-11-19", account_currency: "USD", learned_templates: [template]});
+  assert.doesNotMatch(JSON.stringify(template), /Juniper|Vale|Ember|Shop|41\.23|8200\.34/i);
+  const next = "Dear Aster, card movement 27.58 | Ref: Onyx Bakery | 2026-11-16 | Bal 7950.22";
+  const result = parse(next);
+  assert.equal(result.parsed_by, "learned:" + template.id);
+  assert.equal(result.amount?.minor, 2758);
+  assert.equal(result.amount?.currency, "USD");
+  assert.equal(result.counterparty.raw, "Onyx Bakery");
+  assert.equal(result.balance_after?.minor, 795022);
+  assert.equal(result.date, "2026-11-16");
+  for (const other of [parse(next, "OTHER"), parse(next.replace("27.58", "")), parse("Your available balance is USD 7950.22"), parse("Your OTP is 882211")]) {
+    assert.notEqual(other.parsed_by, "learned:" + template.id);
+  }
+});
