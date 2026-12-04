@@ -1881,36 +1881,6 @@ export class SupabaseBackend implements FuloosBackend {
     return { templates, supported: true };
   }
 
-  async upsertLearnedTemplate(
-    template: LearnedTemplate,
-  ): Promise<LearnedTemplate> {
-    const session = this.session;
-    if (!session) throw new Error("Please sign in.");
-    const row = {
-      id: template.id,
-      user_id: session.user.id,
-      template_version: template.template_version ?? 1,
-      sender_norm: template.sender_norm,
-      skeleton_hash: template.skeleton_hash,
-      pattern: template.pattern,
-      field_map: template.field_map,
-      direction: template.direction,
-      txn_type: template.txn_type,
-      bank_id: template.bank_id ?? null,
-      created_at: template.created_at,
-      hits: template.hits ?? 0,
-      last_hit_at: template.last_hit_at ?? null,
-      updated_at: new Date().toISOString(),
-    };
-    const { error, status } = await this.client
-      .from("fuloos_learned_templates")
-      .upsert(row, { onConflict: "user_id,id" });
-    if (error) {
-      throw this.toError(error, status);
-    }
-    return template;
-  }
-
   async deleteLearnedTemplateRemote(id: string): Promise<void> {
     const session = this.session;
     if (!session) throw new Error("Please sign in.");

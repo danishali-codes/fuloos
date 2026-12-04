@@ -381,7 +381,6 @@ export interface FuloosBackend {
     templates: LearnedTemplate[];
     supported: boolean;
   }>;
-  upsertLearnedTemplate?(template: LearnedTemplate): Promise<LearnedTemplate>;
   deleteLearnedTemplateRemote?(id: string): Promise<void>;
   loadEncryptedSmsClusters?(): Promise<{
     clusters: EncryptedSmsClusterRecord[];

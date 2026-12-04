@@ -82,32 +82,6 @@ function tokenOverlapsSpan(tok: TeachToken, span: TextSpan | null): boolean {
   return tok.start < span.end && tok.end > span.start;
 }
 
-function renderSkeletonChips(skeleton: string) {
-  const parts = skeleton.split(/(\{[A-Z]+\})/g);
-  return parts.map((part, idx) => {
-    if (/^\{[A-Z]+\}$/.test(part)) {
-      return (
-        <span
-          key={idx}
-          style={{
-            display: "inline-block",
-            padding: "1px 6px",
-            margin: "0 2px",
-            borderRadius: "6px",
-            fontSize: "0.78rem",
-            fontWeight: 600,
-            background: "var(--accent-soft, rgba(16, 185, 129, 0.15))",
-            color: "var(--accent, #059669)",
-          }}
-        >
-          {part}
-        </span>
-      );
-    }
-    return <span key={idx}>{part}</span>;
-  });
-}
-
 export function TeachSmsModal({
   target,
   accounts,
@@ -500,36 +474,7 @@ export function TeachSmsModal({
           </label>
         </div>
 
-        {/* Wording-only skeleton preview */}
-        {previewTemplate && (
-          <div
-            style={{
-              border: "1px solid var(--border)",
-              borderRadius: "10px",
-              padding: "10px 12px",
-              background: "var(--surface)",
-              display: "grid",
-              gap: "6px",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "6px",
-                fontSize: "0.76rem",
-                fontWeight: 600,
-                color: "var(--muted)",
-              }}
-            >
-              <ShieldCheck size={14} />
-              <span>{uiText("Format saved on this device (no personal data)")}</span>
-            </div>
-            <div style={{ fontSize: "0.84rem", lineHeight: 1.6, wordBreak: "break-word" }}>
-              {renderSkeletonChips(previewTemplate.pattern.skeleton)}
-            </div>
-          </div>
-        )}
+        <p className="muted"><ShieldCheck size={14} /> {uiText("New formats are saved only on this device.")}</p>
 
         <section aria-label="Extracted examples" style={{overflowWrap: "anywhere", minWidth: 0}}>
           <strong>{matches.length} of {target.samples?.length ?? 1} messages match</strong>

@@ -1801,14 +1801,6 @@ function App() {
                 await platformBridge.saveLearnedTemplate(rt, smsOwnerKey);
               }
             }
-            const remoteIds = new Set(remote.templates.map((t) => t.id));
-            if (backend.upsertLearnedTemplate) {
-              for (const lt of localTemplates) {
-                if (lt.pattern.redaction_version === 1 && !remoteIds.has(lt.id)) {
-                  void backend.upsertLearnedTemplate(lt).catch(() => {});
-                }
-              }
-            }
             if (live) setLearnedTemplates([...byId.values()]);
             return;
           }
@@ -2105,9 +2097,6 @@ function App() {
     }
     const refreshed = await platformBridge.getLearnedTemplates(smsOwnerKey);
     setLearnedTemplates(refreshed);
-    if (!demo && backend?.upsertLearnedTemplate && template.pattern.redaction_version === 1) {
-      await backend.upsertLearnedTemplate(refreshed.find(t => t.id === template.id) ?? template);
-    }
     if (activeEncryptedClusterId && encryptedClusters.find(c => c.id === activeEncryptedClusterId)?.message_count === seen.size) {
       await handleDeleteEncryptedCluster(activeEncryptedClusterId);
       setActiveEncryptedClusterId(null);
