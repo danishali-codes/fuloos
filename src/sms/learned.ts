@@ -622,6 +622,9 @@ export function matchLearnedTemplates(
     const action = wording.replace(/\b(?:credit|debit)\s+card\b/gi, "card");
     if (tpl.direction === "debit" && /\bdeposit\b|^\s*credit\b/i.test(action)) continue;
     if (tpl.direction === "credit" && /\bwithdrawal\b|^\s*debit\b/i.test(action)) continue;
+    if (/\bcash\s+deposit\b/i.test(action) && !["transfer_in", "other"].includes(tpl.txn_type)) continue;
+    if (evidence.txnType === "purchase" && /\b(?:purchase|purchased|spent|pos\s+txn)\b/i.test(action)
+        && tpl.txn_type !== "purchase") continue;
     if (["cash_withdrawal", "refund", "salary", "fee", "card_repayment", "loan_repayment", "bill_payment"].includes(evidence.txnType)
         && evidence.txnType !== tpl.txn_type) continue;
 

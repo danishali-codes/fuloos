@@ -88,7 +88,7 @@ import {
   type UnparsedSmsItem,
 } from "./mobile/platformBridge";
 import { computeSmsHash } from "./mobile/smsPipeline";
-import type { SmsAccountLink } from "./mobile/smsLinks";
+import { extractCardLast4, matchSmsToLink, type SmsAccountLink } from "./mobile/smsLinks";
 import { useNativeMobile } from "./mobile/useNativeMobile";
 import { LearnedTemplatesSection } from "./LearnedTemplatesSection";
 import type { TeachSmsTarget } from "./TeachSmsModal";
@@ -1757,6 +1757,9 @@ function App() {
       ? `${backend.url.trim().replace(/\/+$/, "")}|${session.user.id}`
       : "";
 
+  const currentSmsOwner = useRef(smsOwnerKey);
+  currentSmsOwner.current = smsOwnerKey;
+
   const refreshUnparsedSms = useCallback(async () => {
     if (!smsOwnerKey) {
       setUnparsedSmsItems([]);
@@ -1791,15 +1794,30 @@ function App() {
           if (live && remote.supported) {
             const byId = new Map<string, LearnedTemplate>();
             for (const t of localTemplates) byId.set(t.id, t);
+            // A newly downloaded legacy template can evaluate this owner's backlog.
+            // Saving a format locally only evaluates the samples selected in Teach.
+            const arrivals = remote.templates.filter(t => !byId.has(t.id));
+            const backlog = arrivals.length ? await platformBridge.getUnparsedSms(smsOwnerKey, false) : [];
+            const links = backlog.length ? await platformBridge.getLinks(smsOwnerKey) : [];
+            const accounts = links.length ? (await backend.load()).accounts : [];
             for (const rt of remote.templates) {
+              if (!live) return;
               const existing = byId.get(rt.id);
-              if (!existing) {
-                byId.set(rt.id, rt);
-                await platformBridge.saveLearnedTemplate(rt, smsOwnerKey);
-              } else if ((rt.hits || 0) > (existing.hits || 0)) {
-                byId.set(rt.id, rt);
-                await platformBridge.saveLearnedTemplate(rt, smsOwnerKey);
+              if (existing) continue;
+              let newHits = 0;
+              for (const item of backlog) {
+                if (!live) return;
+                const link = matchSmsToLink(item.sender, extractCardLast4(item.body, null), links);
+                const account = accounts.find(a => a.id === link?.account_id);
+                if (!account || !item.sms_hash) continue;
+                const result = await stageLearnedSamples(rt, {
+                  ...item, accountId: account.id, currency: accountCurrency(account),
+                }, () => live);
+                newHits += result.newHits;
               }
+              if (!live) return;
+              const downloaded = newHits ? {...rt, hits: rt.hits + newHits, last_hit_at: new Date().toISOString()} : rt;
+              if (await platformBridge.saveLearnedTemplate(downloaded, smsOwnerKey)) byId.set(rt.id, downloaded);
             }
             if (live) setLearnedTemplates([...byId.values()]);
             return;
@@ -1855,6 +1873,7 @@ function App() {
   async function handleStageToInbox(
     drafts: Omit<CapturedAlert, "id">[],
     onProgress?: (done: number, total: number) => void,
+    isActive: () => boolean = () => true,
   ): Promise<number> {
     if (!drafts.length) return 0;
     if (demo) {
@@ -1882,7 +1901,7 @@ function App() {
     if (!backend) throw new Error("Please sign in.");
     if (backend.createCapturedAlertsMany) {
       const created = await backend.createCapturedAlertsMany(drafts, onProgress);
-      if (created.length) {
+      if (created.length && isActive()) {
         setLedger((prev) => ({
           ...prev,
           captured_alerts: [...created, ...(prev.captured_alerts ?? [])],
@@ -2020,22 +2039,16 @@ function App() {
     setEncryptedClusters((prev) => prev.filter((c) => c.id !== id));
   }
 
-  async function handleSaveLearnedTemplate(
-    template: LearnedTemplate,
-    target: TeachSmsTarget,
-  ) {
-    if (!smsOwnerKey) throw new Error("Please sign in.");
-    const stored = await platformBridge.getLearnedTemplates(smsOwnerKey);
-    const previous = stored.find(t => t.id === template.id);
-    template = {...template, hits: previous?.hits ?? 0, last_hit_at: previous?.last_hit_at ?? null};
-    if (!await platformBridge.saveLearnedTemplate(template, smsOwnerKey)) throw new Error("Could not save this format on the device.");
-    setLearnedTemplates([template, ...stored.filter(t => t.id !== template.id)]);
+  async function stageLearnedSamples(template: LearnedTemplate, target: TeachSmsTarget,
+    isActive: () => boolean, onHit?: () => Promise<void>) {
     const defaultAccCurr = target.currency ?? accountCurrency(ledger.accounts.find(a => a.id === target.accountId) ?? ledger.accounts[0]);
     const candidates = target.samples ?? [target];
     const seen = new Set<string>();
     const known = new Set(demo ? (ledger.captured_alerts ?? []).map(a => a.sms_hash) : []);
     const localRows = demo ? await platformBridge.getUnparsedSms(smsOwnerKey, true) : [];
+    let newHits = 0;
     for (const item of candidates) {
+      if (!isActive()) break;
       if (item.previewOnly) continue;
       const parsed = parseSmsV1(item.body, {
         sender: item.sender,
@@ -2080,25 +2093,48 @@ function App() {
         parsed_fx_status: currency === defaultAccCurr ? "exact" : "estimated",
       };
       if (!known.has(hash)) {
-        const count = await handleStageToInbox([draft]);
+        const count = await handleStageToInbox([draft], undefined, isActive);
+        if (!isActive()) break;
         const verified = !demo && backend?.hasCapturedAlertHash
           ? await backend.hasCapturedAlertHash(hash)
           : count > 0 || Boolean(backend && (await backend.loadCapturedAlerts()).alerts.some(a => a.sms_hash === hash));
         if (!verified) {
           throw new Error("Could not verify the saved alert. Retry to continue.");
         }
-        if (count > 0) await platformBridge.recordTemplateHit(template.id, smsOwnerKey);
+        if (!isActive()) break;
+        if (count > 0) {
+          newHits++;
+          await onHit?.();
+        }
         known.add(hash);
       }
       const local = localRows.find(row => row.sms_hash === hash);
       if (local || !demo) {
         if (!await platformBridge.finishTaughtSms(hash, local?.id, smsOwnerKey, demo)) throw new Error("Alert saved. Retry to finish removing the reviewed message.");
-        setUnparsedSmsItems(prev => prev.filter(row => row.sms_hash !== hash));
+        if (isActive()) setUnparsedSmsItems(prev => prev.filter(row => row.sms_hash !== hash));
       }
     }
+    return {matched: seen.size, newHits};
+  }
+
+  async function handleSaveLearnedTemplate(
+    template: LearnedTemplate,
+    target: TeachSmsTarget,
+  ) {
+    if (!smsOwnerKey) throw new Error("Please sign in.");
+    const isActive = () => currentSmsOwner.current === smsOwnerKey;
+    const stored = await platformBridge.getLearnedTemplates(smsOwnerKey);
+    const previous = stored.find(t => t.id === template.id);
+    template = {...template, hits: previous?.hits ?? 0, last_hit_at: previous?.last_hit_at ?? null};
+    if (!await platformBridge.saveLearnedTemplate(template, smsOwnerKey)) throw new Error("Could not save this format on the device.");
+    if (!isActive()) return;
+    setLearnedTemplates([template, ...stored.filter(t => t.id !== template.id)]);
+    const { matched } = await stageLearnedSamples(template, target, isActive,
+      () => platformBridge.recordTemplateHit(template.id, smsOwnerKey));
     const refreshed = await platformBridge.getLearnedTemplates(smsOwnerKey);
+    if (!isActive()) return;
     setLearnedTemplates(refreshed);
-    if (activeEncryptedClusterId && encryptedClusters.find(c => c.id === activeEncryptedClusterId)?.message_count === seen.size) {
+    if (activeEncryptedClusterId && encryptedClusters.find(c => c.id === activeEncryptedClusterId)?.message_count === matched) {
       await handleDeleteEncryptedCluster(activeEncryptedClusterId);
       setActiveEncryptedClusterId(null);
     }

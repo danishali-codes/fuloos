@@ -270,6 +270,7 @@ test("known transaction evidence prevents conflicting learned matches", () => {
     assert.notEqual(parse("OTP 880012 for " + body), learned);
     assert.notEqual(parse("Available balance USD 25.50"), learned);
     assert.notEqual(parse(body, "DIB", {...template, direction: direction === "credit" ? "debit" : "credit"}), learned);
+    if (action === "Cash deposit") assert.notEqual(parse(body, "DIB", {...template, txn_type:"refund"}), learned);
     if (action === "Cash withdrawal") assert.notEqual(parse(body, "DIB", {...template, txn_type:"purchase"}), learned);
   }
 });

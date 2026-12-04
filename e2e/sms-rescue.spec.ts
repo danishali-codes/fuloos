@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createDefaultSmsLink } from "../src/mobile/smsLinks";
+import { buildLearnedTemplateFromSpans } from "../src/sms/learned";
 import { computeSmsHash } from "../src/mobile/smsPipeline";
 
 for (const width of [320, 390]) {
@@ -196,10 +197,18 @@ test("teach a skipped group at 320px and retry a local dismissal after staging",
 test("signed-in teaching keeps the private matcher on device through reload", async ({page}) => {
   const writes: Array<{path:string; data:unknown}> = [];
   let reads = 0;
+  let downloadLegacy = false;
+  const legacyBody = "Card movement 42.75";
+  const legacy = buildLearnedTemplateFromSpans({sender:"LEGACY", body:legacyBody,
+    amountSpan:{start:14,end:19}, direction:"debit",txnType:"purchase"});
   await page.route("**/fixture-api/**", async route => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() === "POST") writes.push({path, data:route.request().postDataJSON()});
-    else if (path.endsWith("/templates")) reads++;
+    else if (path.endsWith("/templates")) {
+      reads++;
+      await route.fulfill({json:{templates:downloadLegacy ? [legacy] : [],supported:true}});
+      return;
+    }
     await route.fulfill({json:{}});
   });
   await page.route("**/src/client.ts*", async route => {
@@ -211,7 +220,7 @@ test("signed-in teaching keeps the private matcher on device through reload", as
         subscribe:()=>()=>{}, probeCollection:async()=>true, list:async()=>[],
         load:async()=>(await import("/src/demo.ts")).demoLedger(),
         loadCapturedAlerts:async()=>({alerts:[],supported:true}),
-        loadLearnedTemplates:async()=>{await fetch("/fixture-api/templates");return {templates:[],supported:true}},
+        loadLearnedTemplates:async()=>(await fetch("/fixture-api/templates")).json(),
         upsertLearnedTemplate:async t=>fetch("/fixture-api/templates",{method:"POST",body:JSON.stringify(t)}),
         createCapturedAlertsMany:async rows=>{await fetch("/fixture-api/alerts",{method:"POST",body:JSON.stringify(rows)});return rows.map(r=>({...r,id:"fixture-alert"}))},
         hasCapturedAlertHash:async()=>true
@@ -222,7 +231,12 @@ test("signed-in teaching keeps the private matcher on device through reload", as
   await page.route("**/src/mobile/platformBridge.ts*", async route => {
     const response = await route.fetch();
     await route.fulfill({response,body:await response.text()+`
-      platformBridge.getUnparsedSms = async()=>[{id:7,sender:"DIB",body:${JSON.stringify(body)},sms_hash:"fixture-hash",received_at:"2026-11-16T12:00:00Z"}];
+      platformBridge.getLinks = async owner => owner === "https://synthetic.invalid|fixture-owner"
+        ? [${JSON.stringify({...createDefaultSmsLink("usd_travel",["LEGACY"],""), id:"legacy-link"})}] : [];
+      platformBridge.getUnparsedSms = async owner => owner !== "https://synthetic.invalid|fixture-owner" ? [] : [
+        {id:7,sender:"DIB",body:${JSON.stringify(body)},sms_hash:"fixture-hash",received_at:"2026-11-16T12:00:00Z"},
+        ...(location.search.includes("legacy") ? [{id:8,sender:"LEGACY",body:"Card movement 42.75",sms_hash:"legacy-hash",received_at:"2026-11-17T12:00:00Z"}] : [])
+      ];
     `});
   });
   await page.setViewportSize({width:320,height:740});
@@ -244,4 +258,17 @@ test("signed-in teaching keeps the private matcher on device through reload", as
   expect(local).toHaveLength(1);
   expect(writes.map(w=>w.path)).toEqual(["/fixture-api/alerts"]);
   expect(JSON.stringify(writes)).not.toMatch(/Sable|Quill|example\.test|skeleton|field_map/i);
+  downloadLegacy = true;
+  await page.goto("http://127.0.0.1:4184/?apk=1&legacy=1");
+  await expect.poll(()=>writes.length).toBe(2);
+  expect(writes[1]).toMatchObject({path:"/fixture-api/alerts",data:[{
+    sms_hash:"legacy-hash",account_id:"usd_travel",parsed_amount:4275,parsed_currency:"USD",raw_text:"",
+  }]});
+  await expect.poll(()=>page.evaluate(async()=>{
+    const {platformBridge} = await import("/src/mobile/platformBridge.ts");
+    return (await platformBridge.getLearnedTemplates("https://synthetic.invalid|fixture-owner")).length;
+  })).toBe(2);
+  await page.reload();
+  await page.locator(".m-dock-pill").getByRole("button",{name:/More/}).waitFor();
+  expect(writes.map(w=>w.path)).toEqual(["/fixture-api/alerts","/fixture-api/alerts"]);
 });
