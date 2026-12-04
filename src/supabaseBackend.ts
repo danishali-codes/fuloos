@@ -1303,6 +1303,7 @@ export class SupabaseBackend implements FuloosBackend {
     values: Omit<RecordTypes[K], "id">[],
     progress: (saved: number, records: RecordTypes[K][]) => void,
     shouldContinue: () => boolean = () => true,
+    confirmExistingSms = false,
   ): Promise<void> {
     const session = this.session;
     if (!session) throw new Error("Please sign in.");
@@ -1318,10 +1319,21 @@ export class SupabaseBackend implements FuloosBackend {
           session.user.id,
         ),
       );
-      const { data, error, status } = await this.client
-        .from(`fuloos_${table}`)
-        .insert(prepared)
-        .select("*");
+      const collection = this.client.from(`fuloos_${table}`);
+      const ids = prepared.map(row => row.id);
+      if (confirmExistingSms && (table !== "transactions" ||
+          ids.some(id => typeof id !== "string" || !id) || new Set(ids).size !== ids.length)) {
+        throw new Error("Cannot confirm an SMS batch without distinct transaction IDs.");
+      }
+      let { data, error, status } = confirmExistingSms
+        ? await collection.upsert(prepared, { onConflict: "id", ignoreDuplicates: true }).select("*")
+        : await collection.insert(prepared).select("*");
+      if (confirmExistingSms && !error && data?.length !== chunk.length) {
+        // A replay can return fewer rows, including zero. Confirm the whole
+        // owner-scoped batch and retain any edits made after the original save.
+        ({ data, error, status } = await collection.select("*")
+          .eq("user_id", session.user.id).in("id", ids));
+      }
       if (error) {
         throw this.toError(error, status, { table, batch: true });
       }
@@ -1329,7 +1341,8 @@ export class SupabaseBackend implements FuloosBackend {
       if (
         !Array.isArray(rows) ||
         rows.length !== chunk.length ||
-        rows.some((r) => !r?.id)
+        rows.some((r) => !r?.id) ||
+        (confirmExistingSms && !ids.every(id => rows.some(row => row.id === id)))
       ) {
         throw new Error(
           "The server returned an unexpected batch result. Reload the ledger before retrying.",

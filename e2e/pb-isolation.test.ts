@@ -812,3 +812,27 @@ test("atomic operations roll back, are idempotent, preserve isolation and use fr
     isRejectedIsolation,
   );
 });
+
+test("historical SMS uses stable PocketBase transaction IDs across retries", async () => {
+  const api = makeBackend();
+  await api.signUp(`sms-${Date.now()}@example.test`, "TestPassword123!");
+  const account = await api.save("accounts", {
+    name: "Synthetic DIB", type: "current", opening_balance: 0,
+    opening_date: "2026-01-01", color: "#1d5b48",
+  });
+  const { smsRecordId } = await import("../src/sms/hash.ts");
+  const id = smsRecordId(account.id, "sample-message", api.kind);
+  assert.match(id, /^[a-z0-9]{15}$/);
+  const row = { id, type: "expense" as const, account_id: account.id,
+    to_account_id: null, category_id: null, date: "2026-01-02",
+    amount: 1250, payee: "Sample cafe", notes: "" };
+  await api.createMany("transactions", [row], (n, saved) => {
+    assert.equal(n, 1);
+    assert.equal(saved[0].id, id);
+  });
+  await assert.rejects(api.createMany("transactions", [{ ...row, amount: 5000 }],
+    () => assert.fail("Rejected replay reported progress")));
+  const transactions = (await api.load()).transactions;
+  assert.equal(transactions.length, 1);
+  assert.equal(transactions[0].amount, 1250);
+});

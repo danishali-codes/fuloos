@@ -250,6 +250,7 @@ export function AppModals({
     source?: string,
     onSaved?: (n: number) => void,
     paired?: Transaction[],
+    confirmExistingSms?: boolean,
   ) => Promise<void>;
   createCategories: (
     rows: Omit<Category, "id">[],
@@ -627,11 +628,12 @@ export function AppModals({
             learning={learningStore}
             links={smsLinks}
             learnedTemplates={learnedTemplates}
+            backendKind={demo ? "supabase" : (backend?.kind ?? "supabase")}
             savedGroup={savedGroup}
             initialAccountId={smsAutoCaptureAccountId}
             onLinksChange={onSmsLinksChange}
             onImportTransactions={(rows, progress, source, onSaved) =>
-              importTransactions(rows, progress, source, onSaved)
+              importTransactions(rows, progress, source, onSaved, [], true)
             }
             onStageToInbox={onStageToInbox}
             onOpenTriageInbox={onOpenTriageInbox}

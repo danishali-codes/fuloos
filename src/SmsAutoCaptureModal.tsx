@@ -82,6 +82,7 @@ export function SmsAutoCaptureModal({
   learnedTemplates = [],
   initialAccountId,
   savedGroup,
+  backendKind,
   onLinksChange,
   onImportTransactions,
   onStageToInbox,
@@ -97,6 +98,7 @@ export function SmsAutoCaptureModal({
   links: SmsAccountLink[];
   learnedTemplates?: LearnedTemplate[];
   initialAccountId?: string;
+  backendKind: "supabase" | "pocketbase";
   savedGroup?: { items: UnparsedSmsItem[]; link: SmsAccountLink } | null;
   onLinksChange: (next: SmsAccountLink[]) => Promise<void>;
   onImportTransactions: (
@@ -415,7 +417,7 @@ export function SmsAutoCaptureModal({
       ];
       for (const raw of allMessages) {
         const hash = computeSmsHash(raw);
-        if (transactionIds.has(smsRecordId(targetLink.account_id, hash))) processedSmsHashes.push(hash);
+        if (transactionIds.has(smsRecordId(targetLink.account_id, hash, backendKind))) processedSmsHashes.push(hash);
       }
       const ctx: SmsEngineContext = {
         links: [targetLink, ...activeLinks.filter((l) => l.id !== targetLink.id)],
@@ -808,7 +810,7 @@ export function SmsAutoCaptureModal({
 
     try {
       await onImportTransactions(
-        toImport.map(({ decision, tx }) => ({ ...tx, id: smsRecordId(tx.account_id, decision.smsHash) })),
+        toImport.map(({ decision, tx }) => ({ ...tx, id: smsRecordId(tx.account_id, decision.smsHash, backendKind) })),
         (done) => setImportProgress({ done, total: toImport.length }),
         "SMS backfill:",
         onSaved,

@@ -827,3 +827,29 @@ test("SMS inbox fallback keeps identities across partial writes and retries", as
   assert.equal((await f.backend.createCapturedAlertsMany(alerts)).length, 0);
   assert.equal(saved.size, 120);
 });
+
+test("SMS ledger replay confirms every requested ID and preserves existing edits", async () => {
+  const row = { id: "44444444-4444-8444-a444-444444444444", type: "expense" as const,
+    account_id: "synthetic", to_account_id: null, category_id: null, date: "2026-01-01",
+    amount: 1250, payee: "Sample cafe", notes: "" };
+  let visible = true;
+  const f = createFixture((url, init) => {
+    if (url.pathname === "/auth/v1/token") return json(makeAuthPayload());
+    if (init.method === "POST") {
+      assert.match(new Headers(init.headers).get("prefer") ?? "", /resolution=ignore-duplicates/);
+      assert.equal(url.searchParams.get("on_conflict"), "id");
+      return json([]);
+    }
+    assert.ok(url.searchParams.get("user_id")?.startsWith("eq."));
+    assert.ok(url.searchParams.get("id")?.includes(row.id));
+    return json(visible ? [{ ...row, payee: "User edit" }] : []);
+  });
+  await f.backend.signIn("danish@example.test", "secret123");
+  await f.backend.createMany("transactions", [row], (n, records) => {
+    assert.equal(n, 1);
+    assert.equal(records[0].payee, "User edit");
+  }, undefined, true);
+  visible = false;
+  await assert.rejects(f.backend.createMany("transactions", [row],
+    () => assert.fail("Missing row was acknowledged"), undefined, true), /unexpected batch result/);
+});

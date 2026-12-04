@@ -315,6 +315,7 @@ export interface FuloosBackend {
     values: Omit<RecordTypes[K], "id">[],
     progress: (saved: number, records: RecordTypes[K][]) => void,
     shouldContinue?: () => boolean,
+    confirmExistingSms?: boolean,
   ): Promise<void>;
   deleteAccount(progress?: (step: string) => void): Promise<void>;
   removeMany(

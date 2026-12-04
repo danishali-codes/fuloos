@@ -104,9 +104,14 @@ export function sha256Hex(input: string): string {
   return H.map((v) => v.toString(16).padStart(8, "0")).join("");
 }
 
-/** Stable UUID for SMS batch inserts, scoped by the account or inbox owner. */
-export function smsRecordId(scope: string, smsHash: string): string {
+/** Stable backend-native ID scoped by the account or inbox owner. */
+export function smsRecordId(scope: string, smsHash: string, backend: "supabase" | "pocketbase" = "supabase"): string {
   const h = sha256Hex(scope + "|" + smsHash);
+  // PocketBase record IDs must contain exactly 15 lowercase letters or digits.
+  if (backend === "pocketbase") {
+    const digest = BigInt("0x" + h.slice(0, 18));
+    return digest.toString(36).padStart(15, "0");
+  }
   return [h.slice(0, 8), h.slice(8, 12), "8" + h.slice(13, 16),
     "a" + h.slice(17, 20), h.slice(20, 32)].join("-");
 }

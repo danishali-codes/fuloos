@@ -99,6 +99,7 @@ export function useImportAndBulk({
     source = "Import",
     onSaved?: (n: number) => void,
     paired: Transaction[] = [],
+    confirmExistingSms = false,
   ) {
     rows.forEach((row) => validateTransaction(row, ledger));
     paired.forEach((t) => validateTransaction(t, ledger));
@@ -135,6 +136,7 @@ export function useImportAndBulk({
               onSaved?.(saved);
             },
             stillOwner,
+            confirmExistingSms,
           );
           const fresh = paired.flatMap((p) => {
             const latest = latestTransaction(p.id);
