@@ -25,6 +25,7 @@ export function UnparsedSmsModal({
   onDismiss,
   onDismissMany,
   onTeach,
+  reviewAction,
   onUploadEncryptedClusters,
   onClose,
 }: {
@@ -32,6 +33,7 @@ export function UnparsedSmsModal({
   busy?: boolean;
   onDismiss: (item: UnparsedSmsItem) => void;
   onDismissMany?: (items: UnparsedSmsItem[]) => Promise<void> | void;
+  reviewAction?: (items: UnparsedSmsItem[]) => React.ReactNode;
   onTeach?: (item: UnparsedSmsItem) => void;
   onUploadEncryptedClusters?: (
     clusters: Omit<EncryptedSmsClusterRecord, "id">[],
@@ -337,9 +339,11 @@ export function UnparsedSmsModal({
                     style={{
                       display: "flex",
                       justifyContent: "flex-end",
+                      flexWrap: "wrap",
                       gap: "8px",
                     }}
                   >
+                    {reviewAction?.(cluster.items)}
                     <button
                       type="button"
                       className="secondary compact-btn"
