@@ -107,6 +107,7 @@ export type LearnedSlotKind =
   | "CARD"
   | "MERCHANT"
   | "BAL"
+  | "WORD"
   | "NUM";
 
 export interface LearnedTemplatePattern {

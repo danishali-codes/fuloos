@@ -292,28 +292,26 @@ export function suggestTeachSelections(
   };
 }
 
-/**
- * Scrub any accidental digit runs from literal bank wording so zero user numbers
- * (amounts, card/account digits, references, dates) can ever persist in a template.
- */
+// Only known format vocabulary and separators can enter a literal. Every
+// other word occupies a bounded, non-capturing-in-the-field-map slot.
+const formatWords = new Set(
+  "a an at on of to from for in is was has been your dear customer account acct card bank alert movement ref reference available remaining balance bal purchase purchased debit debited credit credited spent paid payment transfer received amount date ending with by transaction avl curr".split(" "),
+);
+
 function splitLiteralWithNumericSlots(
   literal: string,
   nextSlotIndex: () => number,
   tokensOut: LearnedTemplatePattern["tokens"],
 ): void {
-  if (!literal) return;
-  const digitRunRe = /\d[\d,.-]*/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  while ((m = digitRunRe.exec(literal)) !== null) {
-    if (m.index > last) {
-      tokensOut.push({ kind: "literal", text: literal.slice(last, m.index) });
+  for (const [part] of literal.matchAll(/[\p{L}\p{M}]+|\d+|[\s.,:;|/()#*!?+-]+|[^]/gu)) {
+    if (formatWords.has(part.toLowerCase()) || normalizeCurrencyToken(part) ||
+        /^[\s.,:;|/()#*!?+-]+$/.test(part)) {
+      const previous = tokensOut.at(-1);
+      if (previous?.kind === "literal") previous.text += part;
+      else tokensOut.push({ kind: "literal", text: part });
+    } else {
+      tokensOut.push({ kind: "slot", slot: /^\d+$/.test(part) ? "NUM" : "WORD", index: nextSlotIndex() });
     }
-    tokensOut.push({ kind: "slot", slot: "NUM", index: nextSlotIndex() });
-    last = m.index + m[0].length;
-  }
-  if (last < literal.length) {
-    tokensOut.push({ kind: "literal", text: literal.slice(last) });
   }
 }
 
@@ -503,6 +501,8 @@ function slotRegexBody(slot: LearnedSlotKind, isLast: boolean): string {
       return isLast ? ".+" : ".+?";
     case "BAL":
       return "(?:(?:[A-Z]{3}|[€£₹$])\\s*)?(?:\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,3})?|\\d+(?:\\.\\d{1,3})?)(?:\\s*[A-Z]{3})?";
+    case "WORD":
+      return "[^\\s\\d.,:;|/()#*!?+\\-]{1,64}";
     case "NUM":
       return "\\d[\\d,.-]*";
   }
@@ -533,7 +533,7 @@ export function compileLearnedTemplateRegex(template: LearnedTemplate): RegExp {
 function parseSlotBalance(rawBal: string, fallbackCurrency: string): BalanceMoney | null {
   const norm = normalizeUniversalText(rawBal);
   const m =
-    /(?:([A-Z]{3}|[€£₹$])\s*)?(\d{1,3}(?:,\d{3})*(?:\.\d{1,3})?|\d+(?:\.\d{1,3})?)(?:\s*([A-Z]{3}))?/i.exec(
+    /(?:([A-Z]{3}|[€£₹$])\s*)?(\d{1,3}(?:,\d{3})*(?:\.\d{1,3})?|\d+(?:\.\d{1,3})?)(?:\s*([A-Z]{3}))?$/i.exec(
       norm,
     );
   if (!m) return null;
@@ -572,7 +572,7 @@ export function matchLearnedTemplates(
 
   // Order: matching sender first, then others; within group, highest hits then newest
   const ordered = [...templates]
-    .filter((t) => t && t.template_version === 1 && Array.isArray(t.pattern?.tokens))
+    .filter((t) => t && t.sender_norm === senderNorm && t.template_version === 1 && Array.isArray(t.pattern?.tokens))
     .sort((a, b) => {
       const aSame = a.sender_norm === senderNorm ? 1 : 0;
       const bSame = b.sender_norm === senderNorm ? 1 : 0;
