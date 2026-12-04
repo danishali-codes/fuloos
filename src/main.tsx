@@ -87,7 +87,8 @@ import {
   platformBridge,
   type UnparsedSmsItem,
 } from "./mobile/platformBridge";
-import type { SmsAccountLink } from "./mobile/smsLinks";
+import { computeSmsHash } from "./mobile/smsPipeline";
+import { normalizeSender, type SmsAccountLink } from "./mobile/smsLinks";
 import { useNativeMobile } from "./mobile/useNativeMobile";
 import { LearnedTemplatesSection } from "./LearnedTemplatesSection";
 import type { TeachSmsTarget } from "./TeachSmsModal";
@@ -1790,12 +1791,10 @@ function App() {
           if (live && remote.supported) {
             const byId = new Map<string, LearnedTemplate>();
             for (const t of localTemplates) byId.set(t.id, t);
-            const newlyArrived: LearnedTemplate[] = [];
             for (const rt of remote.templates) {
               const existing = byId.get(rt.id);
               if (!existing) {
                 byId.set(rt.id, rt);
-                newlyArrived.push(rt);
                 await platformBridge.saveLearnedTemplate(rt, smsOwnerKey);
               } else if ((rt.hits || 0) > (existing.hits || 0)) {
                 byId.set(rt.id, rt);
@@ -1805,78 +1804,12 @@ function App() {
             const remoteIds = new Set(remote.templates.map((t) => t.id));
             if (backend.upsertLearnedTemplate) {
               for (const lt of localTemplates) {
-                if (!remoteIds.has(lt.id)) {
+                if (lt.pattern.redaction_version === 1 && !remoteIds.has(lt.id)) {
                   void backend.upsertLearnedTemplate(lt).catch(() => {});
                 }
               }
             }
             if (live) setLearnedTemplates([...byId.values()]);
-            // If desktop taught new formats, automatically re-parse matching local unparsed SMSes
-            if (live && newlyArrived.length > 0) {
-              const localUnparsed = await platformBridge.getUnparsedSms(smsOwnerKey, false);
-              if (live && localUnparsed.length > 0) {
-                const defaultAcc = ledger.accounts[0];
-                const accCurr = defaultAcc ? accountCurrency(defaultAcc) : "AED";
-                const draftsToStage: Omit<CapturedAlert, "id">[] = [];
-                const matchedIds: number[] = [];
-                for (const item of localUnparsed) {
-                  const parsed = parseSmsV1(item.body, {
-                    sender: item.sender,
-                    received_at: item.received_at || new Date().toISOString(),
-                    sms_hash: item.sms_hash,
-                    account_currency: accCurr,
-                    learned_templates: newlyArrived,
-                  });
-                  if (
-                    parsed.kind !== "transaction" ||
-                    !parsed.amount ||
-                    !parsed.parsed_by.startsWith("learned:")
-                  ) {
-                    continue;
-                  }
-                  matchedIds.push(item.id);
-                  const cardHint = parsed.instrument.last4
-                    ? `Card ${parsed.instrument.last4}`
-                    : "";
-                  draftsToStage.push({
-                    source: "sms_native",
-                    status: "pending",
-                    raw_text: "",
-                    sms_sender: item.sender,
-                    sms_hash: item.sms_hash || undefined,
-                    card_last4: parsed.instrument.last4 || undefined,
-                    subject: `${parsed.bank.id || item.sender} SMS`,
-                    created_at_iso: item.received_at || new Date().toISOString(),
-                    parsed_type: parsed.direction === "credit" ? "income" : "expense",
-                    parsed_amount:
-                      parsed.amount.currency === accCurr ? parsed.amount.minor : 0,
-                    parsed_date: parsed.date || today(),
-                    parsed_payee: parsed.counterparty.clean || "",
-                    parsed_notes: `From ${parsed.bank.id || item.sender} SMS (learned format)${cardHint ? ` · ${cardHint}` : ""}`,
-                    account_hint: cardHint,
-                    parsed_original_amount: parsed.amount.minor,
-                    parsed_currency: parsed.amount.currency,
-                    parsed_fx_rate: parsed.amount.currency === accCurr ? 1 : undefined,
-                    parsed_fx_rate_date: parsed.date || today(),
-                    parsed_fx_source:
-                      parsed.amount.currency === accCurr ? "same_currency" : undefined,
-                    parsed_fx_status:
-                      parsed.amount.currency === accCurr ? "exact" : "estimated",
-                  });
-                }
-                if (draftsToStage.length > 0 && backend.createCapturedAlertsMany) {
-                  await backend.createCapturedAlertsMany(draftsToStage).catch(() => {});
-                  for (const id of matchedIds) {
-                    await platformBridge.dismissUnparsedSms(id, smsOwnerKey, false);
-                  }
-                  if (live) {
-                    setUnparsedSmsItems((prev) =>
-                      prev.filter((x) => !matchedIds.includes(x.id)),
-                    );
-                  }
-                }
-              }
-            }
             return;
           }
         } catch {
@@ -2099,48 +2032,17 @@ function App() {
     template: LearnedTemplate,
     target: TeachSmsTarget,
   ) {
-    await platformBridge.saveLearnedTemplate(
-      template,
-      smsOwnerKey || undefined,
-    );
-    // Sync wording-only template (zero PII) across devices
-    if (!demo && backend?.upsertLearnedTemplate) {
-      void backend.upsertLearnedTemplate(template).catch(() => {});
-    }
-    // If taught from an unlocked E2E encrypted cluster, delete the ciphertext blob immediately
-    if (activeEncryptedClusterId) {
-      const clusterId = activeEncryptedClusterId;
-      setActiveEncryptedClusterId(null);
-      void handleDeleteEncryptedCluster(clusterId).catch(() => {});
-    }
-    const nextTemplates = [
-      template,
-      ...learnedTemplates.filter(
-        (t) => t.id !== template.id && t.skeleton_hash !== template.skeleton_hash,
-      ),
-    ];
-    setLearnedTemplates(nextTemplates);
-
-    // Re-parse the taught SMS and any other matching "Couldn't read" messages
-    const defaultAcc = ledger.accounts[0];
-    const defaultAccCurr = defaultAcc ? accountCurrency(defaultAcc) : "AED";
-    const matchedIds = new Set<number>();
-    let hitsAdded = 0;
-
-    const candidates: Array<{
-      id?: number;
-      sender: string;
-      body: string;
-      received_at?: string;
-      sms_hash?: string;
-    }> = [...unparsedSmsItems];
-    if (
-      target.id === undefined ||
-      !candidates.some((c) => c.id === target.id)
-    ) {
-      candidates.unshift(target);
-    }
-
+    if (!smsOwnerKey) throw new Error("Please sign in.");
+    const stored = await platformBridge.getLearnedTemplates(smsOwnerKey);
+    const previous = stored.find(t => t.id === template.id);
+    template = {...template, hits: previous?.hits ?? 0, last_hit_at: previous?.last_hit_at ?? null};
+    if (!await platformBridge.saveLearnedTemplate(template, smsOwnerKey)) throw new Error("Could not save this format on the device.");
+    setLearnedTemplates([template, ...stored.filter(t => t.id !== template.id)]);
+    const defaultAccCurr = target.currency ?? accountCurrency(ledger.accounts.find(a => a.id === target.accountId) ?? ledger.accounts[0]);
+    const candidates = target.samples ?? [target];
+    const seen = new Set<string>();
+    const known = new Set((ledger.captured_alerts ?? []).map(a => a.sms_hash));
+    const localRows = await platformBridge.getUnparsedSms(smsOwnerKey, demo);
     for (const item of candidates) {
       const parsed = parseSmsV1(item.body, {
         sender: item.sender,
@@ -2152,32 +2054,22 @@ function App() {
       if (parsed.kind !== "transaction" || !parsed.amount) continue;
       if (parsed.parsed_by !== `learned:${template.id}`) continue;
 
-      hitsAdded++;
-      if (item.id !== undefined) {
-        matchedIds.add(item.id);
-        await platformBridge.dismissUnparsedSms(
-          item.id,
-          smsOwnerKey || undefined,
-          demo,
-        );
-      }
-      await platformBridge.recordTemplateHit(
-        template.id,
-        smsOwnerKey || undefined,
-      );
-
+      const hash = item.sms_hash || computeSmsHash({sender: item.sender, body: item.body, timestampMs: Date.parse(item.received_at ?? "")});
+      if (seen.has(hash)) continue;
+      seen.add(hash);
       // Queue as a pending review alert with zero raw SMS text synced to cloud
       const amountMinor = parsed.amount.minor;
       const currency = parsed.amount.currency;
       const cardHint = parsed.instrument.last4
         ? `Card ${parsed.instrument.last4}`
         : "";
-      await addCapturedAlert({
+      const draft: Omit<CapturedAlert, "id"> = {
         source: "sms_native",
         status: "pending",
         raw_text: "",
         sms_sender: item.sender,
-        sms_hash: item.sms_hash || undefined,
+        sms_hash: hash,
+        account_id: target.accountId,
         card_last4: parsed.instrument.last4 || undefined,
         subject: `${parsed.bank.id || item.sender} SMS`,
         created_at_iso: item.received_at || new Date().toISOString(),
@@ -2193,17 +2085,29 @@ function App() {
         parsed_fx_rate_date: parsed.date || today(),
         parsed_fx_source: currency === defaultAccCurr ? "same_currency" : undefined,
         parsed_fx_status: currency === defaultAccCurr ? "exact" : "estimated",
-      });
+      };
+      if (!known.has(hash)) {
+        const count = await handleStageToInbox([draft]);
+        if (count === 0 && (!backend || !(await backend.loadCapturedAlerts()).alerts.some(a => a.sms_hash === hash))) {
+          throw new Error("Could not verify the saved alert. Retry to continue.");
+        }
+        if (count > 0) await platformBridge.recordTemplateHit(template.id, smsOwnerKey);
+        known.add(hash);
+      }
+      const local = localRows.find(row => row.sms_hash === hash || (item.id !== undefined && row.id === item.id));
+      if (local) {
+        if (!await platformBridge.dismissUnparsedSms(local.id, smsOwnerKey, demo)) throw new Error("Alert saved. Retry to finish removing the reviewed message.");
+        setUnparsedSmsItems(prev => prev.filter(row => row.id !== local.id));
+      }
     }
-
-    if (matchedIds.size > 0) {
-      setUnparsedSmsItems((prev) => prev.filter((x) => !matchedIds.has(x.id)));
+    const refreshed = await platformBridge.getLearnedTemplates(smsOwnerKey);
+    setLearnedTemplates(refreshed);
+    if (!demo && backend?.upsertLearnedTemplate && template.pattern.redaction_version === 1) {
+      await backend.upsertLearnedTemplate(refreshed.find(t => t.id === template.id) ?? template);
     }
-    if (hitsAdded > 0) {
-      const refreshed = await platformBridge.getLearnedTemplates(
-        smsOwnerKey || undefined,
-      );
-      setLearnedTemplates(refreshed);
+    if (activeEncryptedClusterId && encryptedClusters.find(c => c.id === activeEncryptedClusterId)?.message_count === seen.size) {
+      await handleDeleteEncryptedCluster(activeEncryptedClusterId);
+      setActiveEncryptedClusterId(null);
     }
   }
 
@@ -2285,7 +2189,7 @@ function App() {
     hasOpenModal,
     onCloseTopModal: () => {
       if (confirmAmountsOpen) setConfirmAmountsOpen(false);
-      else if (teachSmsTarget) setTeachSmsTarget(null);
+      else if (teachSmsTarget) { setTeachSmsTarget(null); setActiveEncryptedClusterId(null); }
       else if (unparsedSmsOpen) setUnparsedSmsOpen(false);
       else if (quickAdd) setQuickAdd(null);
       else if (mobileEditQuickTx) setMobileEditQuickTx(null);
@@ -2511,19 +2415,15 @@ function App() {
         onStageToInbox={handleStageToInbox}
         onOpenTriageInbox={() => navigatePage("Inbox")}
         onUnparsedAdded={() => void refreshUnparsedSms()}
-        onTeachUnparsedSms={(item) => {
-          setUnparsedSmsOpen(false);
+        smsOwnerKey={smsOwnerKey}
+        onTeachUnparsedSms={(items) => {
           setActiveEncryptedClusterId(null);
-          setTeachSmsTarget({
-            id: item.id,
-            sender: item.sender,
-            body: item.body,
-            received_at: item.received_at,
-            sms_hash: item.sms_hash,
-          });
+          const links = smsLinks.filter(link => link.enabled && link.senders.some(sender => normalizeSender(sender) === normalizeSender(items[0].sender)));
+          const account = links.length === 1 ? ledger.accounts.find(a => a.id === links[0].account_id) : undefined;
+          setTeachSmsTarget({...items[0], samples: items, accountId: account?.id, currency: accountCurrency(account)});
         }}
         teachSmsTarget={teachSmsTarget}
-        setTeachSmsTarget={setTeachSmsTarget}
+        setTeachSmsTarget={target => { setActiveEncryptedClusterId(null); setTeachSmsTarget(target); }}
         onSaveLearnedTemplate={handleSaveLearnedTemplate}
         onRunInboxDryRun={handleRunInboxDryRun}
         smsSettingsSection={
@@ -2941,7 +2841,9 @@ function App() {
               onSaveRule={(rule) => saveRule(rule)}
               onTeachSms={(target, meta) => {
                 setActiveEncryptedClusterId(meta?.encryptedClusterId ?? null);
-                setTeachSmsTarget(target);
+                const links = smsLinks.filter(link => link.enabled && link.senders.some(sender => normalizeSender(sender) === normalizeSender(target.sender)));
+                const account = links.length === 1 ? ledger.accounts.find(a => a.id === links[0].account_id) : undefined;
+                setTeachSmsTarget({...target, accountId: account?.id, currency: accountCurrency(account)});
               }}
               onDismissUnparsedItems={handleDismissUnparsedMany}
               onUploadEncryptedClusters={handleUploadEncryptedClusters}

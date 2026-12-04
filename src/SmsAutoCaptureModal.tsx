@@ -1,3 +1,4 @@
+import type { TeachSmsTarget } from "./TeachSmsModal";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BatteryCharging,
@@ -87,6 +88,8 @@ export function SmsAutoCaptureModal({
   onImportTransactions,
   onStageToInbox,
   onOpenTriageInbox,
+  smsOwnerKey,
+  onTeach,
   onUnparsedAdded,
   onOpenCaptureAlerts,
   onClose,
@@ -112,6 +115,8 @@ export function SmsAutoCaptureModal({
     onProgress?: (done: number, total: number) => void,
   ) => Promise<number>;
   onOpenTriageInbox?: () => void;
+  smsOwnerKey: string;
+  onTeach?: (target: TeachSmsTarget) => void;
   onUnparsedAdded?: () => void;
   onOpenCaptureAlerts: () => void;
   onClose: () => void;
@@ -506,7 +511,7 @@ export function SmsAutoCaptureModal({
           messages: unparsedPayload.length,
           clusters: clustered.length,
         });
-        await platformBridge.insertUnparsedSmsBatch(unparsedPayload);
+        await platformBridge.insertUnparsedSmsBatch(unparsedPayload, smsOwnerKey);
         onUnparsedAdded?.();
       }
 
@@ -1481,6 +1486,8 @@ export function SmsAutoCaptureModal({
                   <p className="muted small">Select recognized transactions by sender and format. OTPs, declined payments, promotions and balance notices stay excluded.</p>
                   {reviewGroups.map(group => {
                     const ready = group.items.filter(row => row.label === "Ready").map(row => row.d);
+                    const samples = group.items.filter(row => row.label === "Needs amount or format review" && backfillRawByHash[row.sms_hash])
+                      .map(({ body, sender, received_at, sms_hash }) => ({ body, sender, received_at, sms_hash }));
                     const selected = ready.filter(d => rescuedByHash[d.smsHash]).length;
                     const counts = new Map<string, number>();
                     for (const row of group.items) counts.set(row.label, (counts.get(row.label) ?? 0) + 1);
@@ -1491,6 +1498,8 @@ export function SmsAutoCaptureModal({
                       {ready.length > 0 && <button type="button" className="secondary" onClick={() => selectRescues(ready, selected !== ready.length)}>
                         {selected === ready.length ? "Clear selection" : "Select " + ready.length + " ready"} ({selected} selected)
                       </button>}
+                      {onTeach && backfillAccount && samples.length > 0 && <button type="button" className="secondary"
+                        onClick={() => onTeach({...samples[0], samples, accountId: backfillAccount.id, currency: backfillAccount.currency ?? "AED"})}>Teach Fuloos</button>}
                       <details><summary>Preview messages</summary>
                         {group.items.map(({ d, label, body }, i) => <div key={i} style={{padding: "8px 0"}}>
                           <strong>{label}</strong> {d.skipReason}

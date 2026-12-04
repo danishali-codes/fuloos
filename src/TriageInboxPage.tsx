@@ -800,6 +800,7 @@ export function TriageInboxPage({
               disabled={busy || Boolean(workingKey)}
               onClick={() =>
                 onTeachSms({
+                  samples: cluster.items,
                   id: first.id,
                   sender: first.sender,
                   body: first.body,

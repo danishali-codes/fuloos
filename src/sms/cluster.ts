@@ -39,6 +39,7 @@ const NUMBER_RE = /\b\d{1,3}(?:,\d{3})*(?:\.\d{1,3})?\b|\b\d+(?:\.\d{1,3})?\b/g;
  */
 export function skeletonizeUnparsedBody(rawBody: string): string {
   let s = normalizeUniversalText(rawBody);
+  s = s.replace(/\b(dear|hello)\s+[\p{L}\p{M}'’ -]{1,80}(?=[,:])/giu, "$1 {TEXT}");
   s = s.replace(DATE_RE, "{DATE}");
   s = s.replace(TIME_RE, "{TIME}");
   s = s.replace(CARD_RE, "{CARD}");

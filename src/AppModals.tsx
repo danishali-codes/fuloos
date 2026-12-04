@@ -89,6 +89,7 @@ export function AppModals({
   unparsedSmsItems = [],
   onDismissUnparsedSms,
   onDismissUnparsedMany,
+  smsOwnerKey,
   onTeachUnparsedSms,
   onUploadEncryptedClusters,
   learnedTemplates = [],
@@ -188,7 +189,8 @@ export function AppModals({
   unparsedSmsItems?: UnparsedSmsItem[];
   onDismissUnparsedSms?: (item: UnparsedSmsItem) => void;
   onDismissUnparsedMany?: (items: UnparsedSmsItem[]) => Promise<void> | void;
-  onTeachUnparsedSms?: (item: UnparsedSmsItem) => void;
+  smsOwnerKey: string;
+  onTeachUnparsedSms?: (items: UnparsedSmsItem[]) => void;
   onUploadEncryptedClusters?: (
     clusters: Omit<EncryptedSmsClusterRecord, "id">[],
   ) => Promise<void>;
@@ -637,6 +639,8 @@ export function AppModals({
             }
             onStageToInbox={onStageToInbox}
             onOpenTriageInbox={onOpenTriageInbox}
+            smsOwnerKey={smsOwnerKey}
+            onTeach={setTeachSmsTarget}
             onUnparsedAdded={onUnparsedAdded}
             onOpenCaptureAlerts={() => setCaptureAlertsOpen(true)}
             onClose={() => { setSavedGroup(null); setSmsAutoCaptureOpen(false); }}

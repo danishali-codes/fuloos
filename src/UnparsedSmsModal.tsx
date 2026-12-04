@@ -34,7 +34,7 @@ export function UnparsedSmsModal({
   onDismiss: (item: UnparsedSmsItem) => void;
   onDismissMany?: (items: UnparsedSmsItem[]) => Promise<void> | void;
   reviewAction?: (items: UnparsedSmsItem[]) => React.ReactNode;
-  onTeach?: (item: UnparsedSmsItem) => void;
+  onTeach?: (items: UnparsedSmsItem[]) => void;
   onUploadEncryptedClusters?: (
     clusters: Omit<EncryptedSmsClusterRecord, "id">[],
   ) => Promise<void>;
@@ -358,7 +358,7 @@ export function UnparsedSmsModal({
                         type="button"
                         className="primary compact-btn"
                         disabled={busy || uploading}
-                        onClick={() => onTeach(first)}
+                        onClick={() => onTeach(cluster.items)}
                       >
                         <GraduationCap size={15} /> {uiText("Teach Fuloos")}
                       </button>

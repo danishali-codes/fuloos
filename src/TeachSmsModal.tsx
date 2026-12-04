@@ -15,7 +15,13 @@ import {
 } from "./sms/learned";
 import type { LearnedTemplate, SmsTxnType } from "./sms/types";
 
+import { parseSmsV1 } from "./sms/parse";
+import { money } from "./domain";
+
 export interface TeachSmsTarget {
+  samples?: TeachSmsTarget[];
+  accountId?: string;
+  currency?: string;
   id?: number;
   sender: string;
   body: string;
@@ -218,6 +224,17 @@ export function TeachSmsModal({
     txnType,
   ]);
 
+  const matches = useMemo(() => {
+    if (!previewTemplate) return [];
+    return (target.samples ?? [target]).flatMap(sample => {
+      const parsed = parseSmsV1(sample.body, {
+        sender: sample.sender, received_at: sample.received_at ?? new Date().toISOString(),
+        account_currency: target.currency, learned_templates: [previewTemplate],
+      });
+      return parsed.kind === "transaction" && parsed.amount && parsed.parsed_by === `learned:${previewTemplate.id}` ? [parsed] : [];
+    });
+  }, [previewTemplate, target]);
+  const [saveError, setSaveError] = useState("");
   const spanText = (sp: TextSpan | null) =>
     sp ? initial.normalizedText.slice(sp.start, sp.end) : "";
 
@@ -227,6 +244,8 @@ export function TeachSmsModal({
     try {
       await onSave(previewTemplate, target);
       onClose();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Could not save this format.");
     } finally {
       setSaving(false);
     }
@@ -491,6 +510,13 @@ export function TeachSmsModal({
           </div>
         )}
 
+        <section aria-label="Extracted examples" style={{overflowWrap: "anywhere", minWidth: 0}}>
+          <strong>{matches.length} of {target.samples?.length ?? 1} messages match</strong>
+          {matches.slice(0, 5).map((row, i) => <p key={i}>
+            Amount {money(row.amount!.minor, row.amount!.currency)} · Merchant {row.counterparty.raw ?? "—"} · Date {row.date} · Balance {row.balance_after ? money(row.balance_after.minor, row.balance_after.currency) : "—"}
+          </p>)}
+        </section>
+        {saveError && <p role="alert">{saveError}</p>}
         <div className="modal-actions">
           <button
             type="button"
@@ -503,7 +529,7 @@ export function TeachSmsModal({
           <button
             type="button"
             className="primary"
-            disabled={!previewTemplate || saving || busy}
+            disabled={!matches.length || saving || busy}
             onClick={() => void handleSave()}
           >
             {saving ? (

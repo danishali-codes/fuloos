@@ -107,10 +107,12 @@ export type LearnedSlotKind =
   | "CARD"
   | "MERCHANT"
   | "BAL"
+  | "NAME"
   | "WORD"
   | "NUM";
 
 export interface LearnedTemplatePattern {
+  redaction_version?: 1;
   /** Wording-only template string with slot placeholders (e.g. "{CUR} {AMOUNT} at {MERCHANT}"). */
   skeleton: string;
   /** Token sequence used to compile a tolerant regex matcher. */

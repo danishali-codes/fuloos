@@ -295,7 +295,7 @@ export function suggestTeachSelections(
 // Only known format vocabulary and separators can enter a literal. Every
 // other word occupies a bounded, non-capturing-in-the-field-map slot.
 const formatWords = new Set(
-  "a an at on of to from for in is was has been your dear customer account acct card bank alert movement ref reference available remaining balance bal purchase purchased debit debited credit credited spent paid payment transfer received amount date ending with by transaction avl curr".split(" "),
+  "a an at on of to from for in is was has been your dear hello customer account acct card bank alert movement ref reference available remaining balance bal purchase purchased debit debited credit credited spent paid payment transfer received amount date ending with by transaction avl curr".split(" "),
 );
 
 function splitLiteralWithNumericSlots(
@@ -424,6 +424,11 @@ export function buildLearnedTemplateFromSpans(
     }
   };
 
+  const greeting = /\b(?:dear|hello)\s+([\p{L}\p{M}'’ -]{1,80})(?=[,:])/iu.exec(norm);
+  if (greeting) {
+    const end = greeting.index + greeting[0].length;
+    addMarked({ start: end - greeting[1].length, end }, "NAME");
+  }
   scanAuto(CARD_MASK_RE, "CARD", "card");
   scanAuto(DATE_TOKEN_RE, "DATE", "date");
   scanAuto(TIME_TOKEN_RE, "TIME", "time");
@@ -468,6 +473,7 @@ export function buildLearnedTemplateFromSpans(
     sender_norm: senderNorm,
     skeleton_hash: skeletonHash,
     pattern: {
+      redaction_version: 1,
       skeleton,
       tokens: tokensOut,
     },
@@ -501,6 +507,8 @@ function slotRegexBody(slot: LearnedSlotKind, isLast: boolean): string {
       return isLast ? ".+" : ".+?";
     case "BAL":
       return "(?:(?:[A-Z]{3}|[€£₹$])\\s*)?(?:\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,3})?|\\d+(?:\\.\\d{1,3})?)(?:\\s*[A-Z]{3})?";
+    case "NAME":
+      return "[\\p{L}\\p{M}'’ -]{1,80}";
     case "WORD":
       return "[^\\s\\d.,:;|/()#*!?+\\-]{1,64}";
     case "NUM":
@@ -527,7 +535,7 @@ export function compileLearnedTemplateRegex(template: LearnedTemplate): RegExp {
     }
   }
   src += "\\s*$";
-  return new RegExp(src, "i");
+  return new RegExp(src, "iu");
 }
 
 function parseSlotBalance(rawBal: string, fallbackCurrency: string): BalanceMoney | null {
