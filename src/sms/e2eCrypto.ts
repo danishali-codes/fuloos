@@ -11,6 +11,23 @@ export interface EncryptedClusterPayload {
   count: number;
   newest_received_at: string;
   sample_bodies: string[];
+  sample_receipts?: Array<{ received_at: string; sms_hash: string }>;
+
+}
+
+export function encryptedSampleReceipts(bodies: string[], items: ReadonlyArray<{body: string; received_at: string; sms_hash: string}>) {
+  return bodies.map(body => {
+    const item = items.find(row => row.body === body)!;
+    return {received_at: item.received_at, sms_hash: item.sms_hash};
+  });
+}
+
+export function encryptedTeachSamples(payload: EncryptedClusterPayload) {
+  return payload.sample_bodies.map((body, index) => {
+    const receipt = payload.sample_receipts?.[index];
+    return {body, sender: payload.sender, received_at: receipt?.received_at || payload.newest_received_at,
+      sms_hash: receipt?.sms_hash, previewOnly: !receipt?.sms_hash || !receipt.received_at};
+  });
 }
 
 export interface EncryptedClusterEnvelope {

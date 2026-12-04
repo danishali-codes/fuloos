@@ -2,30 +2,6 @@ import { GraduationCap, ShieldCheck, Trash2 } from "lucide-react";
 import { translateText as uiText } from "./i18n";
 import type { LearnedTemplate } from "./sms/types";
 
-function renderSkeletonPreview(skeleton: string) {
-  return skeleton.split(/(\{[A-Z]+\})/g).map((part, idx) =>
-    /^\{[A-Z]+\}$/.test(part) ? (
-      <span
-        key={idx}
-        style={{
-          display: "inline-block",
-          padding: "0 5px",
-          margin: "0 1px",
-          borderRadius: "5px",
-          fontSize: "0.75rem",
-          fontWeight: 600,
-          background: "var(--accent-soft, rgba(16, 185, 129, 0.14))",
-          color: "var(--accent, #059669)",
-        }}
-      >
-        {part}
-      </span>
-    ) : (
-      <span key={idx}>{part}</span>
-    ),
-  );
-}
-
 export function LearnedTemplatesSection({
   templates,
   busy = false,
@@ -60,7 +36,7 @@ export function LearnedTemplatesSection({
             fontSize: "0.76rem",
           }}
         >
-          <ShieldCheck size={13} /> {uiText("On-device only")}
+          <ShieldCheck size={13} /> {uiText("Stored on this device")}
         </span>
       </div>
 
@@ -144,7 +120,7 @@ export function LearnedTemplatesSection({
                     wordBreak: "break-word",
                   }}
                 >
-                  {renderSkeletonPreview(tpl.pattern.skeleton)}
+                  {["amount", "merchant", "date", "balance"].filter(field => tpl.field_map[field]).map(field => uiText(field.charAt(0).toUpperCase() + field.slice(1))).join(" · ")}
                 </div>
                 <div
                   className="muted"

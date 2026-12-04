@@ -356,6 +356,7 @@ export interface FuloosBackend {
     id: string,
     patch: { enabled?: boolean; default_account_id?: string | null },
   ): Promise<CaptureTokenInfo>;
+  hasCapturedAlertHash?(hash: string): Promise<boolean>;
   loadCapturedAlerts(): Promise<{
     alerts: CapturedAlert[];
     supported: boolean;
@@ -380,7 +381,6 @@ export interface FuloosBackend {
     templates: LearnedTemplate[];
     supported: boolean;
   }>;
-  upsertLearnedTemplate?(template: LearnedTemplate): Promise<LearnedTemplate>;
   deleteLearnedTemplateRemote?(id: string): Promise<void>;
   loadEncryptedSmsClusters?(): Promise<{
     clusters: EncryptedSmsClusterRecord[];

@@ -17,6 +17,7 @@ import { DeleteCategoriesDialog } from "./DeleteCategories";
 import { DeleteMoneyAccountDialog } from "./DeleteMoneyAccount";
 import { DeleteTransactionsDialog } from "./DeleteTransactions";
 import {
+  accountCurrency,
   emptyLedger,
   type Account,
   type Budget,
@@ -89,6 +90,7 @@ export function AppModals({
   unparsedSmsItems = [],
   onDismissUnparsedSms,
   onDismissUnparsedMany,
+  smsOwnerKey,
   onTeachUnparsedSms,
   onUploadEncryptedClusters,
   learnedTemplates = [],
@@ -188,7 +190,8 @@ export function AppModals({
   unparsedSmsItems?: UnparsedSmsItem[];
   onDismissUnparsedSms?: (item: UnparsedSmsItem) => void;
   onDismissUnparsedMany?: (items: UnparsedSmsItem[]) => Promise<void> | void;
-  onTeachUnparsedSms?: (item: UnparsedSmsItem) => void;
+  smsOwnerKey: string;
+  onTeachUnparsedSms?: (items: UnparsedSmsItem[]) => void;
   onUploadEncryptedClusters?: (
     clusters: Omit<EncryptedSmsClusterRecord, "id">[],
   ) => Promise<void>;
@@ -637,6 +640,8 @@ export function AppModals({
             }
             onStageToInbox={onStageToInbox}
             onOpenTriageInbox={onOpenTriageInbox}
+            smsOwnerKey={smsOwnerKey}
+            onTeach={setTeachSmsTarget}
             onUnparsedAdded={onUnparsedAdded}
             onOpenCaptureAlerts={() => setCaptureAlertsOpen(true)}
             onClose={() => { setSavedGroup(null); setSmsAutoCaptureOpen(false); }}
@@ -749,6 +754,10 @@ export function AppModals({
       {teachSmsTarget && setTeachSmsTarget && onSaveLearnedTemplate && (
         <TeachSmsModal
           target={teachSmsTarget}
+          links={smsLinks}
+          fallbackCurrency={accountCurrency(ledger.accounts[0])}
+          accounts={ledger.accounts.filter(account => account.id === teachSmsTarget.accountId || smsLinks.some(link =>
+            link.enabled && link.account_id === account.id && link.senders.some(sender => normalizeSender(sender) === normalizeSender(teachSmsTarget.sender))))}
           busy={busy}
           onSave={onSaveLearnedTemplate}
           onClose={() => {

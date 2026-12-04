@@ -16,6 +16,7 @@ import { clusterUnparsedSms } from "./sms/cluster";
 import {
   encryptClusterPayload,
   generatePairingPassphrase,
+  encryptedSampleReceipts,
   type EncryptedClusterPayload,
 } from "./sms/e2eCrypto";
 
@@ -34,7 +35,7 @@ export function UnparsedSmsModal({
   onDismiss: (item: UnparsedSmsItem) => void;
   onDismissMany?: (items: UnparsedSmsItem[]) => Promise<void> | void;
   reviewAction?: (items: UnparsedSmsItem[]) => React.ReactNode;
-  onTeach?: (item: UnparsedSmsItem) => void;
+  onTeach?: (items: UnparsedSmsItem[]) => void;
   onUploadEncryptedClusters?: (
     clusters: Omit<EncryptedSmsClusterRecord, "id">[],
   ) => Promise<void>;
@@ -72,6 +73,7 @@ export function UnparsedSmsModal({
           count: c.count,
           newest_received_at: c.newest_received_at,
           sample_bodies: c.sample_bodies,
+          sample_receipts: encryptedSampleReceipts(c.sample_bodies, c.items),
         };
         const enc = await encryptClusterPayload(payload, passphrase);
         envelopes.push({
@@ -358,7 +360,7 @@ export function UnparsedSmsModal({
                         type="button"
                         className="primary compact-btn"
                         disabled={busy || uploading}
-                        onClick={() => onTeach(first)}
+                        onClick={() => onTeach(cluster.items)}
                       >
                         <GraduationCap size={15} /> {uiText("Teach Fuloos")}
                       </button>

@@ -128,6 +128,7 @@ interface FuloosSmsPluginInterface {
     ownerKey?: string;
   }): Promise<{ items: UnparsedSmsItem[] }>;
   dismissUnparsedSms(options: {
+    smsHash?: string;
     id: number;
     ownerKey?: string;
   }): Promise<{ ok: boolean }>;
@@ -668,6 +669,14 @@ export const platformBridge = {
       }
     }
     return 0;
+  },
+
+  async finishTaughtSms(hash: string, demoId: number | undefined, ownerKey: string, demo: boolean): Promise<boolean> {
+    if (demo) return demoId === undefined || this.dismissUnparsedSms(demoId, ownerKey, true);
+    if (isNativePlatform() && getPlatform() === "android") {
+      return (await FuloosSmsNative.dismissUnparsedSms({ id: 0, smsHash: hash, ownerKey })).ok;
+    }
+    return true;
   },
 
   async dismissUnparsedSms(

@@ -53,6 +53,8 @@ import {
   decryptClusterPayload,
   encryptClusterPayload,
   generatePairingPassphrase,
+  encryptedTeachSamples,
+  encryptedSampleReceipts,
   type EncryptedClusterPayload,
 } from "./sms/e2eCrypto";
 import type { TeachSmsTarget } from "./TeachSmsModal";
@@ -658,6 +660,7 @@ export function TriageInboxPage({
           count: c.count,
           newest_received_at: c.newest_received_at,
           sample_bodies: c.sample_bodies,
+          sample_receipts: encryptedSampleReceipts(c.sample_bodies, c.items),
         };
         const enc = await encryptClusterPayload(payload, uploadPassphrase);
         envelopes.push({
@@ -800,6 +803,7 @@ export function TriageInboxPage({
               disabled={busy || Boolean(workingKey)}
               onClick={() =>
                 onTeachSms({
+                  samples: cluster.items,
                   id: first.id,
                   sender: first.sender,
                   body: first.body,
@@ -2058,16 +2062,10 @@ export function TriageInboxPage({
                                 type="button"
                                 className="primary compact-btn"
                                 disabled={isBusy}
-                                onClick={() =>
-                                  onTeachSms(
-                                    {
-                                      sender: dec.sender,
-                                      body: dec.sample_bodies[0],
-                                      received_at: dec.newest_received_at,
-                                    },
-                                    { encryptedClusterId: rec.id },
-                                  )
-                                }
+                                onClick={() => {
+                                  const samples = encryptedTeachSamples(dec);
+                                  onTeachSms({...samples[0], samples}, {encryptedClusterId: rec.id});
+                                }}
                               >
                                 <GraduationCap size={15} />{" "}
                                 {uiText("Teach Fuloos")}

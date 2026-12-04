@@ -656,13 +656,29 @@ class FuloosLocalDb private constructor(context: Context) :
     @Synchronized
     fun dismissUnparsedSms(id: Long, ownerKey: String = getActiveOwnerKey()): Boolean {
         if (ownerKey.isBlank() || id <= 0L) return false
-        val cv = ContentValues().apply { put("dismissed", 1) }
+        val cv = ContentValues().apply {
+            put("dismissed", 1)
+            put("body", "")
+        }
         return writableDatabase.update(
             "unparsed_sms",
             cv,
             "id = ? AND owner_key = ?",
             arrayOf(id.toString(), ownerKey),
         ) > 0
+    }
+
+    // Backfill may teach more rows than the visible unparsed inbox page.
+    // Keep only the receipt if present. A missing row needs no cleanup.
+    @Synchronized
+    fun finishTaughtSms(hash: String, ownerKey: String): Boolean {
+        if (ownerKey.isBlank() || hash.isBlank()) return false
+        val receipt = ContentValues().apply {
+            put("dismissed", 1)
+            put("body", "")
+        }
+        writableDatabase.update("unparsed_sms", receipt, "owner_key = ? AND sms_hash = ?", arrayOf(ownerKey, hash))
+        return true
     }
 
     @Synchronized

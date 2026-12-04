@@ -7,6 +7,7 @@
 import { isSupportedCurrency } from "../currency.ts";
 import { cleanName, smsAmountToMinor, splitMerchant } from "../ledger/sms.ts";
 import { extractCardLast4, normalizeSender } from "../mobile/smsLinks.ts";
+import { isBalanceOnlyNotice } from "./bankTemplates.ts";
 import { sha256Hex } from "./hash.ts";
 import {
   makeMoney,
@@ -292,28 +293,26 @@ export function suggestTeachSelections(
   };
 }
 
-/**
- * Scrub any accidental digit runs from literal bank wording so zero user numbers
- * (amounts, card/account digits, references, dates) can ever persist in a template.
- */
+// Only known format vocabulary and separators can enter a literal. Every
+// other word occupies a bounded, non-capturing-in-the-field-map slot.
+const formatWords = new Set(
+  "a an at on of to from for in is was has been your dear hello customer account acct card bank alert movement ref reference available remaining balance bal purchase purchased cash withdrawal withdrawn atm deposit deposited refund refunded reversal salary fee transfer transferred debit debited credit credited spent paid payment received amount date ending with by transaction avl curr".split(" "),
+);
+
 function splitLiteralWithNumericSlots(
   literal: string,
   nextSlotIndex: () => number,
   tokensOut: LearnedTemplatePattern["tokens"],
 ): void {
-  if (!literal) return;
-  const digitRunRe = /\d[\d,.-]*/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  while ((m = digitRunRe.exec(literal)) !== null) {
-    if (m.index > last) {
-      tokensOut.push({ kind: "literal", text: literal.slice(last, m.index) });
+  for (const [part] of literal.matchAll(/[\p{L}\p{M}]+|\d+|[\s.,:;|/()#*!?+-]+|[^]/gu)) {
+    if (formatWords.has(part.toLowerCase()) || normalizeCurrencyToken(part) ||
+        /^[\s.,:;|/()#*!?+-]+$/.test(part)) {
+      const previous = tokensOut.at(-1);
+      if (previous?.kind === "literal") previous.text += part;
+      else tokensOut.push({ kind: "literal", text: part });
+    } else {
+      tokensOut.push({ kind: "slot", slot: /^\d+$/.test(part) ? "NUM" : "WORD", index: nextSlotIndex() });
     }
-    tokensOut.push({ kind: "slot", slot: "NUM", index: nextSlotIndex() });
-    last = m.index + m[0].length;
-  }
-  if (last < literal.length) {
-    tokensOut.push({ kind: "literal", text: literal.slice(last) });
   }
 }
 
@@ -426,6 +425,11 @@ export function buildLearnedTemplateFromSpans(
     }
   };
 
+  const greeting = /\b(?:dear|hello)\s+([\p{L}\p{M}'’ -]{1,80})(?=[,:])/iu.exec(norm);
+  if (greeting) {
+    const end = greeting.index + greeting[0].length;
+    addMarked({ start: end - greeting[1].length, end }, "NAME");
+  }
   scanAuto(CARD_MASK_RE, "CARD", "card");
   scanAuto(DATE_TOKEN_RE, "DATE", "date");
   scanAuto(TIME_TOKEN_RE, "TIME", "time");
@@ -470,6 +474,7 @@ export function buildLearnedTemplateFromSpans(
     sender_norm: senderNorm,
     skeleton_hash: skeletonHash,
     pattern: {
+      redaction_version: 1,
       skeleton,
       tokens: tokensOut,
     },
@@ -503,6 +508,10 @@ function slotRegexBody(slot: LearnedSlotKind, isLast: boolean): string {
       return isLast ? ".+" : ".+?";
     case "BAL":
       return "(?:(?:[A-Z]{3}|[€£₹$])\\s*)?(?:\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,3})?|\\d+(?:\\.\\d{1,3})?)(?:\\s*[A-Z]{3})?";
+    case "NAME":
+      return "[\\p{L}\\p{M}'’ -]{1,80}";
+    case "WORD":
+      return "[^\\s\\d.,:;|/()#*!?+\\-]{1,64}";
     case "NUM":
       return "\\d[\\d,.-]*";
   }
@@ -511,7 +520,9 @@ function slotRegexBody(slot: LearnedSlotKind, isLast: boolean): string {
 /** Compile a `LearnedTemplate` into a tolerant RegExp with named slot capture groups. */
 export function compileLearnedTemplateRegex(template: LearnedTemplate): RegExp {
   const tokens = template.pattern.tokens;
-  let src = "^\\s*";
+  const amountKey = template.field_map.amount;
+  const hasAmount = tokens.some(t => t.kind === "slot" && `s_${t.index}` === amountKey);
+  let src = hasAmount ? "^(?<before_amount>\\s*" : "^\\s*";
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
     if (tok.kind === "literal") {
@@ -521,19 +532,20 @@ export function compileLearnedTemplateRegex(template: LearnedTemplate): RegExp {
         .replace(/\s+/g, "\\s+");
       src += escaped;
     } else {
+      if (`s_${tok.index}` === amountKey) src += ")";
       const isLast = i === tokens.length - 1;
       const body = slotRegexBody(tok.slot, isLast);
       src += `(?<s_${tok.index}>${body})`;
     }
   }
   src += "\\s*$";
-  return new RegExp(src, "i");
+  return new RegExp(src, "iu");
 }
 
 function parseSlotBalance(rawBal: string, fallbackCurrency: string): BalanceMoney | null {
   const norm = normalizeUniversalText(rawBal);
   const m =
-    /(?:([A-Z]{3}|[€£₹$])\s*)?(\d{1,3}(?:,\d{3})*(?:\.\d{1,3})?|\d+(?:\.\d{1,3})?)(?:\s*([A-Z]{3}))?/i.exec(
+    /(?:([A-Z]{3}|[€£₹$])\s*)?(\d{1,3}(?:,\d{3})*(?:\.\d{1,3})?|\d+(?:\.\d{1,3})?)(?:\s*([A-Z]{3}))?$/i.exec(
       norm,
     );
   if (!m) return null;
@@ -572,7 +584,7 @@ export function matchLearnedTemplates(
 
   // Order: matching sender first, then others; within group, highest hits then newest
   const ordered = [...templates]
-    .filter((t) => t && t.template_version === 1 && Array.isArray(t.pattern?.tokens))
+    .filter((t) => t && t.sender_norm === senderNorm && t.template_version === 1 && Array.isArray(t.pattern?.tokens))
     .sort((a, b) => {
       const aSame = a.sender_norm === senderNorm ? 1 : 0;
       const bSame = b.sender_norm === senderNorm ? 1 : 0;
@@ -598,8 +610,32 @@ export function matchLearnedTemplates(
       return val !== undefined && val.trim() ? val.trim() : null;
     };
 
+    // Classify the wording around the fields. A merchant or recipient can
+    // legitimately contain words such as "Deposit" or "Credit".
+    const wording = tpl.pattern.tokens.map(token => {
+      if (token.kind === "literal") return token.text;
+      return token.slot === "WORD" ? m.groups?.[`s_${token.index}`] ?? "" : " ";
+    }).join("");
+    const evidence = classifyDirectionAndType(wording, m.groups.before_amount?.length ?? 0);
+    if (evidence.warnings.includes("conflicting_direction_signals")) continue;
+    if (evidence.direction && evidence.direction !== tpl.direction) continue;
+    const action = wording.replace(/\b(?:credit|debit)\s+card\b/gi, "card");
+    if (tpl.direction === "debit" && /\bdeposit\b|^\s*credit\b/i.test(action)) continue;
+    if (tpl.direction === "credit" && /\bwithdrawal\b|^\s*debit\b/i.test(action)) continue;
+    if (/\bcash\s+deposit\b/i.test(action) && !["transfer_in", "other"].includes(tpl.txn_type)) continue;
+    if (evidence.txnType === "purchase" && /\b(?:purchase|purchased|spent|pos\s+txn)\b/i.test(action)
+        && tpl.txn_type !== "purchase") continue;
+    if (["cash_withdrawal", "refund", "salary", "fee", "card_repayment", "loan_repayment", "bill_payment"].includes(evidence.txnType)
+        && evidence.txnType !== tpl.txn_type) continue;
+
     const amountRaw = getField("amount");
     if (!amountRaw) continue;
+    // A balance notice can contain a genuine, separately taught movement before
+    // the balance clause. Reject selections inside the notice itself.
+    if (isBalanceOnlyNotice(norm)) {
+      const prefix = m.groups.before_amount ?? "";
+      if (isBalanceOnlyNotice(prefix) || !getField("balance")) continue;
+    }
 
     const curRaw = getField("currency");
     const currency = (curRaw ? normalizeCurrencyToken(curRaw) : null) ?? accCurr;

@@ -229,3 +229,48 @@ test("learnedStore persists, increments hit counts, and deletes templates cleanl
   const loaded3 = await listWebLearnedTemplates(owner);
   assert.equal(loaded3.length, 0);
 });
+
+test("a private DIB-like format extracts held-out names, merchants, dates and larger balances in the linked currency", () => {
+  const body = "Dear Juniper Vale, card movement 41.23 | Ref: Ember Shop | 2026-11-14 | Account Balance 8200.34";
+  const span = (text: string) => ({start: body.indexOf(text), end: body.indexOf(text) + text.length});
+  const template = buildLearnedTemplateFromSpans({body, sender: "DIB", direction: "debit", txnType: "purchase",
+    amountSpan: span("41.23"), merchantSpan: span("Ember Shop"), dateSpan: span("2026-11-14"), balanceSpan: span("8200.34")});
+  const parse = (text: string, sender = "DIB") => parseSmsV1(text, {sender, received_at: "2026-11-19", account_currency: "USD", learned_templates: [template]});
+  assert.doesNotMatch(JSON.stringify(template), /Juniper|Vale|Ember|Shop|41\.23|8200\.34/i);
+  const next = "Dear Aster, card movement 27.58 | Ref: Onyx Bakery | 2026-11-16 | Account Balance 7950.22";
+  const result = parse(next);
+  assert.equal(result.parsed_by, "learned:" + template.id);
+  assert.equal(result.amount?.minor, 2758);
+  assert.equal(result.amount?.currency, "USD");
+  assert.equal(result.counterparty.raw, "Onyx Bakery");
+  assert.equal(result.balance_after?.minor, 795022);
+  assert.equal(result.date, "2026-11-16");
+  for (const other of [parse(next, "OTHER"), parse(next.replace("27.58", "")), parse("Your available balance is USD 7950.22"), parse("Your OTP is 882211")]) {
+    assert.notEqual(other.parsed_by, "learned:" + template.id);
+  }
+});
+
+test("known transaction evidence prevents conflicting learned matches", () => {
+  for (const [action, opposite, direction, txnType] of [
+    ["Cash withdrawal", "Cash deposit", "debit", "cash_withdrawal"],
+    ["Cash deposit", "Cash withdrawal", "credit", "transfer_in"],
+    ["Debit alert", "Credit alert", "debit", "purchase"],
+    ["Credit alert", "Debit alert", "credit", "transfer_in"],
+    ["Credit", "Debit", "credit", "transfer_in"],
+    ["Debit", "Credit", "debit", "purchase"],
+  ] as const) {
+    const body = action + " USD 25.50";
+    const start = body.indexOf("25.50");
+    const template = buildLearnedTemplateFromSpans({sender:"DIB", body, amountSpan:{start,end:start+5},direction,txnType});
+    const parse = (body: string, sender = "DIB", t = template) => parseSmsV1(body, {sender, received_at:"2026-11-10", learned_templates:[t]}).parsed_by;
+    const learned = "learned:" + template.id;
+    assert.equal(parse(body), learned);
+    assert.notEqual(parse(body.replace(action, opposite)), learned);
+    assert.notEqual(parse(body, "OTHER"), learned);
+    assert.notEqual(parse("OTP 880012 for " + body), learned);
+    assert.notEqual(parse("Available balance USD 25.50"), learned);
+    assert.notEqual(parse(body, "DIB", {...template, direction: direction === "credit" ? "debit" : "credit"}), learned);
+    if (action === "Cash deposit") assert.notEqual(parse(body, "DIB", {...template, txn_type:"refund"}), learned);
+    if (action === "Cash withdrawal") assert.notEqual(parse(body, "DIB", {...template, txn_type:"purchase"}), learned);
+  }
+});
