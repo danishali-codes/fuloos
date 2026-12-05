@@ -683,3 +683,6 @@ button.phone-account-trigger { display: none; }
 .sms-auto-modal .sms-format-review button { margin: 4px 6px 4px 0; }
 .sms-auto-modal .sms-format-review details { margin-block-start: 8px; }
 .sms-auto-modal .sms-format-sample { padding-block: 8px; border-block-end: 1px solid var(--border); }
+.sms-auto-modal .sms-skip-category { border-block-start: 1px solid var(--border); padding-block: 8px; overflow-wrap: anywhere; }
+.sms-auto-modal .sms-skip-category summary { font-weight: 650; cursor: pointer; }
+.sms-auto-modal .sms-skip-category > div { padding-inline: 6px; }

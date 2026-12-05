@@ -78,7 +78,7 @@ for (const width of [320, 390]) {
     ).toBeVisible();
     await page.getByRole("button", { name: "Backfill", exact: true }).click();
     await page.getByText(/duplicates and other excluded messages/).click();
-    await expect(page.getByText("117 duplicates", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^117 duplicates$/i)).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Select .* ready/ }),
     ).toHaveCount(0);

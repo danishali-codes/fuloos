@@ -36,7 +36,9 @@ import type { LearningStore } from "./ledger/learningStore";
 import { ALL_SMS_BANKS } from "./sms/bankTemplates";
 import { smsRecordId } from "./sms/hash";
 import { clusterUnparsedSms } from "./sms/cluster";
+import { maskForDisplay, stripBalanceAndLimitClauses } from "./ledger/sms";
 import type { LearnedTemplate } from "./sms/types";
+import { hasMoneyAndTransactionVerb } from "./sms/parse";
 import { buildAlertDraftsFromDecisions } from "./triageInbox";
 import {
   platformBridge,
@@ -62,6 +64,7 @@ import {
   type BackfillSummary,
   type RawNativeSms,
   type SmsDecision,
+  type SmsSkipCategory,
   type SmsEngineContext,
   canImportSms,
   backfillReviewBody,
@@ -71,6 +74,12 @@ import {
 type ModalView = "overview" | "link_form" | "backfill";
 
 const SUPPORTED_BANKS = [...ALL_SMS_BANKS];
+
+function skipReviewKey(decision: SmsDecision): string {
+  // An exact copy shares its identity hash with the recovered original, but
+  // its review checkbox must not alter or claim the original's selection.
+  return decision.duplicate ? `duplicate:${decision.androidSmsId ?? ""}:${decision.smsHash}` : decision.smsHash;
+}
 
 function makeLinkId(): string {
   return `smslink_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -178,6 +187,9 @@ export function SmsAutoCaptureModal({
   >({});
   const [backfillEngineCtx, setBackfillEngineCtx] =
     useState<SmsEngineContext | null>(null);
+  const [requestedReview, setRequestedReview] = useState<Set<string>>(() => new Set());
+  const [openSkipBuckets, setOpenSkipBuckets] = useState<Set<SmsSkipCategory>>(() => new Set());
+  const [skipLimits, setSkipLimits] = useState<Partial<Record<SmsSkipCategory, number>>>({});
   const [rescuedByHash, setRescuedByHash] = useState<
     Record<string, SmsDecision>
   >({});
@@ -399,6 +411,9 @@ export function SmsAutoCaptureModal({
     setBackfillRawByHash({});
     setBackfillEngineCtx(null);
     setRescuedByHash({});
+    setRequestedReview(new Set());
+    setOpenSkipBuckets(new Set());
+    setSkipLimits({});
     setGroupCategories({});
     setError("");
     setStatusMsg("");
@@ -554,15 +569,23 @@ export function SmsAutoCaptureModal({
   const reviewGroups = useMemo(() => {
     if (!backfillSummary || !backfillLink || !backfillEngineCtx) return [];
     const prepared = prepareEngineState(backfillEngineCtx);
-    const rows = backfillSummary.skippedBuckets.flatMap(bucket => bucket.decisions.map(original => {
+    const rows = backfillSummary.skippedBuckets.flatMap(bucket => bucket.decisions.flatMap(original => {
       const raw = backfillRawByHash[original.smsHash];
-      const excluded = original.duplicate || ["other_card", "unlinked_sender"].includes(bucket.category);
-      const d = !excluded && raw ? rescueSkippedSms(raw, backfillLink, backfillEngineCtx, prepared) : original;
-      const label = d.duplicate ? "Duplicate" : excluded ? "Different account" :
-        canImportSms(d) ? "Ready" : ["otp", "declined", "promo", "balance_notice"].includes(d.skipCategory ?? "")
-        ? "Non-transaction alert" : "Needs amount or format review";
-      return { d, label, body: raw ? backfillReviewBody(raw.body) : "", sender: d.sender,
-        received_at: new Date(d.timestampMs).toISOString(), sms_hash: d.smsHash };
+      const body = raw ? backfillReviewBody(raw.body) : "";
+      if (!raw || !body || original.duplicate || ["other_card", "unlinked_sender"].includes(bucket.category)) return [];
+      if (bucket.category !== "unparsed" && !requestedReview.has(skipReviewKey(original))) return [];
+      const d = rescueSkippedSms(raw, backfillLink, backfillEngineCtx, prepared);
+      const noticeText = stripBalanceAndLimitClauses(body);
+      // A notice may have a real movement plus a balance suffix: only expose
+      // Teach if the non-balance part describes a specific money movement.
+      const teachableNotice = bucket.category === "balance_notice" &&
+        (hasMoneyAndTransactionVerb(noticeText) ||
+          /\b(?:card|account)\s+movement\s*(?:of\s+)?(?:[A-Z]{3}\s*)?\d+(?:[.,]\d{1,3})\b/i.test(noticeText));
+      const blocked = ["otp", "declined", "promo", "balance_notice"].includes(d.skipCategory ?? "") && !teachableNotice;
+      const label = d.duplicate ? "Duplicate" : canImportSms(d) ? "Ready" :
+        blocked ? "Non-transaction alert" : "Needs amount or format review";
+      return [{ d, label, body, sender: d.sender,
+        received_at: new Date(d.timestampMs).toISOString(), sms_hash: d.smsHash }];
     }));
     const actionable = rows.filter(row => row.label === "Ready" || row.label === "Needs amount or format review");
     return clusterUnparsedSms(actionable).sort((a, b) =>
@@ -570,7 +593,7 @@ export function SmsAutoCaptureModal({
       Number(a.items.some(row => row.label === "Ready" || row.d.warnings?.includes("ambiguous_dib_debit")))
       || b.count - a.count);
 
-  }, [backfillSummary, backfillLink, backfillEngineCtx, backfillRawByHash]);
+  }, [backfillSummary, backfillLink, backfillEngineCtx, backfillRawByHash, requestedReview]);
 
   function exclusionSummary(included: number) {
     const excluded = backfillAllDecisions.length - included;
@@ -587,6 +610,18 @@ export function SmsAutoCaptureModal({
     if (other) counts.set("Other excluded", other);
     const details = [...counts].map(([label, count]) => count + " " + label.toLowerCase());
     return ` ${excluded} messages excluded. ${details.join(" · ")}`;
+  }
+
+  function requestSkippedReview(decisions: SmsDecision[], review: boolean) {
+    setRequestedReview(previous => {
+      const next = new Set(previous);
+      for (const decision of decisions) {
+        if (review) next.add(skipReviewKey(decision));
+        else next.delete(skipReviewKey(decision));
+      }
+      return next;
+    });
+    if (!review) selectRescues(decisions.filter(decision => !decision.duplicate), false);
   }
 
   function selectRescues(decisions: SmsDecision[], include: boolean) {
@@ -1443,8 +1478,8 @@ export function SmsAutoCaptureModal({
             ) : backfillSummary ? (() => {
               const rescuedCount = Object.keys(rescuedByHash).length;
               const reviewCount = reviewGroups.reduce((total, group) => total + group.count, 0);
-              const otherExcluded = Math.max(0, backfillSummary.skippedCount - reviewCount);
-              const totalOutsideImport = otherExcluded + backfillSummary.duplicateCount;
+              const automaticallyActionable = backfillSummary.skippedBuckets.find(bucket => bucket.category === "unparsed")?.count ?? 0;
+              const totalOutsideImport = Math.max(0, backfillSummary.skippedCount - automaticallyActionable) + backfillSummary.duplicateCount;
               const actionHashes = new Set(reviewGroups.flatMap(group => group.items.map(item => item.sms_hash)));
               const minDate = onlySinceOpeningDate ? backfillAccount?.opening_date : undefined;
               const included = [...backfillSummary.readyToImport, ...backfillSummary.lowConfidenceItems,
@@ -1557,14 +1592,58 @@ export function SmsAutoCaptureModal({
 
                 {totalOutsideImport > 0 && <details className="sms-skip-breakdown">
                   <summary>{totalOutsideImport} {uiText("duplicates and other excluded messages")}</summary>
-                  <ul>
-                    {backfillSummary.duplicateCount > 0 && <li>{backfillSummary.duplicateCount} {uiText("duplicates")}</li>}
-                    {backfillSummary.skippedBuckets.filter(bucket => bucket.category !== "duplicate").map(bucket => {
-                      const count = bucket.decisions.filter(decision => !actionHashes.has(decision.smsHash)).length;
-                      return count > 0 ? <li key={bucket.category}>{count} {uiText(bucket.pluralLabel)}</li> : null;
-                    })}
-                  </ul>
-                  <p className="muted small">{uiText("Verification codes and other non-transaction messages cannot be previewed or imported.")}</p>
+                  <p className="muted small">{uiText("Unskip individual messages or a whole category to review again. Only verified transactions can be selected for import.")}</p>
+                  {backfillSummary.skippedBuckets.filter(bucket => bucket.category !== "unparsed").map(bucket => {
+                    const key = bucket.category;
+                    const allowed = key !== "other_card" && key !== "unlinked_sender";
+                    const open = openSkipBuckets.has(key);
+                    const count = bucket.decisions.filter(row => requestedReview.has(skipReviewKey(row))).length;
+                    const all = count === bucket.count;
+                    const limit = skipLimits[key] ?? 12;
+                    return <details className="sms-skip-category" key={key} onToggle={event => {
+                      const expanded = event.currentTarget.open;
+                      setOpenSkipBuckets(previous => {
+                        if (previous.has(key) === expanded) return previous;
+                        const next = new Set(previous);
+                        if (expanded) next.add(key);
+                        else next.delete(key);
+                        return next;
+                      });
+                    }}>
+                      <summary>{bucket.count} {uiText(bucket.pluralLabel)}{count > 0 && ` · ${count} ${uiText("marked for review")}`}</summary>
+                      {open && <div>
+                        {allowed && <label className="sms-checkbox-row">
+                          <input type="checkbox" checked={all} ref={node => { if (node) node.indeterminate = count > 0 && !all; }}
+                            onChange={event => requestSkippedReview(bucket.decisions, event.target.checked)} />
+                          {uiText("Unskip category for review")}
+                        </label>}
+                        {bucket.decisions.slice(0, limit).map((decision, index) => {
+                          const marked = requestedReview.has(skipReviewKey(decision));
+                          const actionable = !decision.duplicate && actionHashes.has(decision.smsHash);
+                          const raw = backfillRawByHash[decision.smsHash];
+                          const safe = raw ? backfillReviewBody(raw.body) : "";
+                          return <div key={decision.smsHash + ":" + index} className="sms-format-sample">
+                            <label className="sms-checkbox-row">
+                              <input type="checkbox" disabled={!allowed} checked={marked}
+                                onChange={event => requestSkippedReview([decision], event.target.checked)} />
+                              <span>{uiText("Unskip for review")} · {decision.sender} · {new Date(decision.timestampMs).toLocaleString()}</span>
+                            </label>
+                            {safe ? <p>{maskForDisplay(safe)}</p> :
+                              <p className="muted">{uiText("Verification or unavailable message body hidden.")}</p>}
+                            {marked && <p role="status">{actionable
+                              ? uiText("Added to Check transaction formats above.")
+                              : key === "duplicate"
+                                ? uiText(decision.warnings?.includes("possible_duplicate")
+                                  ? "Still excluded: compare the possible match in Activity before recording it separately."
+                                  : "Still excluded: this message matches an existing record.")
+                                : uiText("Still excluded: no safe transaction amount and format could be verified.")}</p>}
+                          </div>;
+                        })}
+                        {bucket.count > limit && <button type="button" className="secondary"
+                          onClick={() => setSkipLimits(previous => ({ ...previous, [key]: limit + 12 }))}>{uiText("Show more messages")}</button>}
+                      </div>}
+                    </details>;
+                  })}
                 </details>}
                 {backfillSummary.lowConfidenceItems.some(d => !canImportSms(d)) && <p role="status">Rows with a missing amount or possible duplicate are excluded from ledger import. Review missing amounts in Triage Inbox.</p>}
                 {backfillSummary.merchantGroups.length > 0 && (

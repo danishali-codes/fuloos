@@ -80,3 +80,68 @@ for (const width of [320, 390]) {
     expect(stored.map((item: { id: string }) => item.id)).toEqual([otherLink.id]);
   });
 }
+
+for (const width of [320, 390]) {
+  test(`review an individual skipped OTP and unskip a category without staging real OTPs at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 745 });
+    const link = { ...createDefaultSmsLink("current", ["ADCB"], "ADCB"), id: "manual-otp-review" };
+    await page.addInitScript(link => localStorage.setItem("fuloos.mobile.smsLinks.v1:demo", JSON.stringify([link])), link);
+    const rows = [
+      "AED 31.20 spent on your ADCB Card XX8273 at Sample Orchard CAFE on 04/12/2026. Ref OTP-7224. Avl Bal is AED 400.",
+      "Use OTP 839227 to authorize a payment of AED 20.",
+      "Card movement 18.52 | Ref: Sample Bookshop | 2026-12-04 | Available balance is AED 401.00.",
+      "Your available balance is AED 880.00.",
+    ].map((body,i) => ({ body, sender: "ADCB", id: String(i), timestampMs: Date.UTC(2026, 11, 4) + i * 60000 }));
+    rows.push({ ...rows[0], id: "exact-copy" });
+    await page.route("**/src/mobile/platformBridge.ts*", async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: await response.text() + `
+        platformBridge.readHistoricalSms = async () => ({messages: ${JSON.stringify(rows)}, hasMore: false});` });
+    });
+    await page.goto("http://127.0.0.1:4184/?apk=1");
+    await page.getByRole("button", { name: /explore the demo/i }).click();
+    await page.locator(".m-dock-pill").getByRole("button", { name: "More" }).click();
+    await page.getByRole("button", { name: /SMS Inbox & Auto-Capture/ }).click();
+    await page.getByRole("tab", { name: "Bank Links" }).click();
+    await page.getByRole("button", { name: "Backfill" }).click();
+    await expect(page.getByRole("button", { name: "Send 0 to Triage Inbox" })).toBeDisabled();
+    await page.getByText(/duplicates and other excluded messages/).click();
+    const otp = page.locator(".sms-skip-category").filter({ hasText: /2 OTPs/ });
+    await expect(otp.getByText(/Sample Orchard/)).toHaveCount(0);
+    await otp.locator("summary").click();
+    const readyRow = otp.locator(".sms-format-sample").filter({ hasText: /Sample Orchard/i });
+    await readyRow.getByRole("checkbox").check();
+    const bulk = otp.getByRole("checkbox", { name: "Unskip category for review" });
+    await expect(bulk).toHaveJSProperty("indeterminate", true);
+    await expect(readyRow.getByRole("status")).toContainText("Added to Check transaction formats");
+    await expect(page.getByRole("button", { name: "Send 0 to Triage Inbox" })).toBeDisabled();
+    await bulk.check();
+    await expect(otp.getByRole("status").filter({ hasText: /Still excluded/ })).toHaveCount(1);
+    await expect(otp.getByText(/839227|7224/)).toHaveCount(0);
+    await page.getByRole("button", { name: /Select 1 ready/ }).click();
+    await expect(page.getByRole("button", { name: "Send 1 to Triage Inbox" })).toBeEnabled();
+    await bulk.uncheck();
+    await expect(page.getByRole("button", { name: "Send 0 to Triage Inbox" })).toBeDisabled();
+    await bulk.check();
+    await page.getByRole("button", { name: /Select 1 ready/ }).click();
+
+    const notices = page.locator(".sms-skip-category").filter({ hasText: /2 balance notices/i });
+    await notices.locator("summary").click();
+    await notices.getByRole("checkbox", { name: "Unskip category for review" }).check();
+    await expect(notices.getByRole("status").filter({ hasText: /Still excluded/ })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Teach Qadr" })).toBeVisible();
+    await page.getByRole("button", { name: "Teach Qadr" }).click();
+    await expect(page.getByRole("dialog", { name: "Teach this message format" })).toBeVisible();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    const duplicates = page.locator(".sms-skip-category").filter({ hasText: /1 duplicates/i });
+    await duplicates.locator("summary").click();
+    await duplicates.getByRole("checkbox", { name: "Unskip category for review" }).check();
+    await expect(duplicates.getByRole("status")).toContainText("matches an existing record");
+    await page.getByRole("button", { name: "Send 1 to Triage Inbox" }).click();
+    await expect(page.getByRole("status").filter({ hasText: /Sent 1 transactions/ })).toBeVisible();
+    await page.getByRole("button", { name: "Back to Bank Links" }).click();
+    await page.getByRole("button", { name: "Backfill" }).click();
+    await expect(page.getByRole("button", { name: "Send 0 to Triage Inbox" })).toBeDisabled();
+  });
+}
