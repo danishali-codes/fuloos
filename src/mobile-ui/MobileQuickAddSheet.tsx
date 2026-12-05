@@ -1,3 +1,4 @@
+import { useSheetFocus } from "./useSheetFocus";
 import { useEffect, useState } from "react";
 import { Delete, SlidersHorizontal, WifiOff, X } from "lucide-react";
 import {
@@ -76,6 +77,7 @@ export function MobileQuickAddSheet({
   onAddAccount: () => void;
   onOpenFullEditor: (tx?: Transaction) => void;
 }) {
+  const sheetRef = useSheetFocus(onClose);
   const [type, setType] = useState<Kind>(
     editingTx?.type ?? initialDraft?.type ?? "expense",
   );
@@ -322,6 +324,8 @@ export function MobileQuickAddSheet({
       <div className="m-sheet-backdrop" role="presentation" onClick={onClose}>
         <div
           className="m-sheet"
+          aria-label={uiText("Create an account first")}
+          ref={sheetRef}
           role="dialog"
           aria-modal="true"
           onClick={(e) => e.stopPropagation()}
@@ -353,6 +357,7 @@ export function MobileQuickAddSheet({
   return (
     <div
       className="m-qa-sheet"
+      ref={sheetRef}
       role="dialog"
       aria-modal="true"
       aria-label={editingTx ? uiText("Edit transaction") : uiText("Add transaction")}
@@ -507,6 +512,7 @@ export function MobileQuickAddSheet({
                         }
                       : undefined
                   }
+                  aria-pressed={selected}
                   onClick={() => handleSelectAccount(acc.id)}
                 >
                   <span
@@ -542,6 +548,7 @@ export function MobileQuickAddSheet({
                             }
                           : undefined
                       }
+                      aria-pressed={selected}
                       onClick={() => setToAccountId(acc.id)}
                     >
                       <span
@@ -590,6 +597,7 @@ export function MobileQuickAddSheet({
                           }
                         : undefined
                     }
+                    aria-pressed={selected}
                     onClick={() => setCategoryId(cat.id)}
                   >
                     {cat.emoji ? (
