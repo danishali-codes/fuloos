@@ -164,7 +164,7 @@ test("teach a skipped group at 320px and retry a local dismissal after staging",
   await page.getByRole("button", {name:/SMS Auto-Capture/}).click();
   await page.getByRole("button", {name:"Backfill", exact:true}).click();
   await page.getByRole("button", {name:/Select 1 ready/}).click();
-  const teach = page.getByRole("button", {name:"Teach Fuloos",exact:true});
+  const teach = page.getByRole("button", {name:"Teach Qadr",exact:true});
   await teach.click();
   const dialog = page.getByRole("dialog", {name:"Teach this message format"});
   await dialog.getByRole("button", {name:"Cancel",exact:true}).click();
@@ -243,7 +243,7 @@ test("signed-in teaching keeps the private matcher on device through reload", as
   await page.goto("http://127.0.0.1:4184/?apk=1");
   await page.locator(".m-dock-pill").getByRole("button",{name:/More/}).click();
   await page.getByRole("button",{name:/Unparsed SMS/}).click();
-  await page.getByRole("button",{name:"Teach Fuloos",exact:true}).click();
+  await page.getByRole("button",{name:"Teach Qadr",exact:true}).click();
   const dialog = page.getByRole("dialog",{name:"Teach this message format"});
   await expect(dialog.getByRole("region",{name:"Extracted examples"})).toContainText("Onyx Bakery");
   await dialog.getByRole("button",{name:"Save format"}).click();

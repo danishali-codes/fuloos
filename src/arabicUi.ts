@@ -143,7 +143,7 @@ export const ARABIC_UI: Record<string, string> = {
   "Create all missing categories": "إنشاء جميع الفئات المفقودة",
   "Create an account first before adding a recurring schedule.":
     "أنشئ حساباً أولاً قبل إضافة جدول متكرر.",
-  "Create an account first so Fuloos knows where this transaction belongs.":
+  "Create an account first so Qadr knows where this transaction belongs.":
     "أنشئ حساباً أولاً لتحديد الحساب الخاص بهذه المعاملة.",
   "Create an account first to start adding transactions.":
     "أنشئ حساباً أولاً لإضافة المعاملات.",
@@ -273,8 +273,8 @@ export const ARABIC_UI: Record<string, string> = {
   "Full backup (JSON)": "نسخة احتياطية كاملة (JSON)",
   "Full color picker": "منتقي الألوان الكامل",
   "Fully funded": "ممول بالكامل",
-  "Fuloos Financial Report": "تقرير فلوس المالي",
-  "Fuloos is locked": "تطبيق فلوس مقفل",
+  "Qadr Financial Report": "تقرير قدر المالي",
+  "Qadr is locked": "تطبيق قدر مقفل",
   Funded: "ممول",
   "Generate capture token": "إنشاء رمز استقبال",
   "Generate invite code": "إنشاء رمز دعوة",
@@ -433,7 +433,7 @@ export const ARABIC_UI: Record<string, string> = {
   Offline: "غير متصل",
   "Open / Download": "فتح / تنزيل",
   "Open Net Worth": "فتح صافي الثروة",
-  "Opening Fuloos…": "جارٍ فتح فلوس…",
+  "Opening Qadr…": "جارٍ فتح قدر…",
   Optional: "اختياري",
   "Optional details (institution, weight, rate...)":
     "تفاصيل اختيارية (الجهة أو الوزن أو السعر...)",
@@ -787,7 +787,7 @@ export const ARABIC_UI: Record<string, string> = {
   "6M Total": "إجمالي 6 أشهر",
   "= AED)": "= درهم)",
   "A fresh start": "بداية جديدة",
-  "A new version of Fuloos is ready.": "يتوفر إصدار جديد من فلوس.",
+  "A new version of Qadr is ready.": "يتوفر إصدار جديد من قدر.",
   ACCOUNT: "الحساب",
   "APR (%)": "معدل الفائدة السنوية (٪)",
   "AUTOMATIC CAPTURE": "الاستقبال التلقائي",
@@ -912,8 +912,8 @@ export const ARABIC_UI: Record<string, string> = {
   "Included cash & credit accounts": "الحسابات النقدية والائتمانية المحتسبة",
   Includes: "يشمل",
   Including: "بما فيها",
-  "Install Fuloos for faster access and quick-add shortcuts.":
-    "ثبّت فلوس للوصول السريع واختصارات إضافة المعاملات.",
+  "Install Qadr for faster access and quick-add shortcuts.":
+    "ثبّت قدر للوصول السريع واختصارات إضافة المعاملات.",
   "Intelligent upcoming forecast": "توقع ذكي للمستحقات القادمة",
   "Invalid fields (": "حقول غير صالحة (",
   "It covers": "يغطي",
@@ -1065,16 +1065,16 @@ export const ARABIC_UI: Record<string, string> = {
     "الإشعارات الفورية غير مُعدة في هذا الإصدار؛ مفتاح VAPID العام مفقود.",
   "Web Push migration is not installed on the server yet.":
     "ترحيل الإشعارات الفورية غير مثبت على الخادم بعد.",
-  "When on, Fuloos keeps the cleaned merchant name, amount, payee and category you choose for each imported expense":
-    "عند التفعيل، يحفظ فلوس اسم التاجر المنقح والمبلغ والمستفيد والفئة لكل مصروف مستورد",
+  "When on, Qadr keeps the cleaned merchant name, amount, payee and category you choose for each imported expense":
+    "عند التفعيل، يحفظ قدر اسم التاجر المنقح والمبلغ والمستفيد والفئة لكل مصروف مستورد",
   "When you mark recurring payments as paid or auto-reconciliation matches bank transactions, they will be listed here.":
     "ستظهر هنا الدفعات المتكررة عند تأكيدها أو مطابقتها تلقائياً بمعاملات البنك.",
   "With the current minimum payments and extra payment,":
     "بالحد الأدنى الحالي والدفعة الإضافية،",
   "Year-over-year comparison is available for specific periods (Month, YTD, 12M, or Custom).":
     "تتوفر المقارنة السنوية لفترات محددة: شهر أو منذ بداية السنة أو 12 شهراً أو فترة مخصصة.",
-  "You can keep using Fuloos. Keep this tab open until saving finishes.":
-    "يمكنك متابعة استخدام فلوس. أبقِ هذه الصفحة مفتوحة حتى اكتمال الحفظ.",
+  "You can keep using Qadr. Keep this tab open until saving finishes.":
+    "يمكنك متابعة استخدام قدر. أبقِ هذه الصفحة مفتوحة حتى اكتمال الحفظ.",
   "You're offline. Demo workspace changes stay in memory.":
     "أنت غير متصل. تبقى تغييرات الوضع التجريبي في الذاكرة.",
   "You're offline. Viewing cached app shell — saving changes is paused until you reconnect.":

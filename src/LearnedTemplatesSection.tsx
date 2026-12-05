@@ -43,7 +43,7 @@ export function LearnedTemplatesSection({
       {templates.length === 0 ? (
         <p className="muted" style={{ margin: 0, fontSize: "0.84rem" }}>
           {uiText(
-            "No taught formats yet. Open “Couldn't read” and tap Teach Fuloos on any unfamiliar bank alert to add one.",
+            "No taught formats yet. Open “Couldn't read” and tap Teach Qadr on any unfamiliar bank alert to add one.",
           )}
         </p>
       ) : (

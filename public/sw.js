@@ -2,7 +2,7 @@
  * Never caches authenticated API / PocketBase responses or any financial data.
  */
 const CACHE_PREFIX = "fuloos-shell-";
-const CACHE_VERSION = "fuloos-shell-v1";
+const CACHE_VERSION = "fuloos-shell-v2";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
@@ -108,7 +108,7 @@ self.addEventListener("fetch", (event) => {
 
 function parsePushPayload(event) {
   const fallback = {
-    title: "Fuloos",
+    title: "Qadr",
     body: "You have a new financial alert.",
     url: "/?settings=notifications",
     tag: "fuloos-alert",

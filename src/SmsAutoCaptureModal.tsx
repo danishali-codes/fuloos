@@ -933,7 +933,7 @@ export function SmsAutoCaptureModal({
                 <strong>{uiText("On-device privacy first")}</strong>
                 <p className="muted small">
                   {uiText(
-                    "Raw bank SMS messages are parsed and categorized strictly on your phone. High-confidence transactions are added straight to your Fuloos account; low-confidence items sync masked previews so you can confirm them on mobile or web.",
+                    "Raw bank SMS messages are parsed and categorized strictly on your phone. High-confidence transactions are added straight to your Qadr account; low-confidence items sync masked previews so you can confirm them on mobile or web.",
                   )}
                 </p>
               </div>
@@ -959,7 +959,7 @@ export function SmsAutoCaptureModal({
                   <strong>{uiText("Grant Android SMS & Notification Access")}</strong>
                   <p className="muted small">
                     {uiText(
-                      "Allow Fuloos to read bank senders for one-time historical import and listen for incoming alerts in the background.",
+                      "Allow Qadr to read bank senders for one-time historical import and listen for incoming alerts in the background.",
                     )}
                   </p>
                 </div>
@@ -989,7 +989,7 @@ export function SmsAutoCaptureModal({
                           "Try linking an account to sample UAE bank senders (ADCB with card routing, or Liv) and run the merchant-grouped backfill wizard right here.",
                         )
                       : uiText(
-                          "Install the Fuloos Android APK to link bank SMS senders and automatically import transactions in the background. Low-confidence SMS drafts synced from your phone appear in Captured Alerts on desktop web.",
+                          "Install the Qadr Android APK to link bank SMS senders and automatically import transactions in the background. Low-confidence SMS drafts synced from your phone appear in Captured Alerts on desktop web.",
                         )}
                   </p>
                 </div>
@@ -1166,7 +1166,7 @@ export function SmsAutoCaptureModal({
         {view === "link_form" && (
           <div className="sms-form">
             <label>
-              {uiText("Fuloos account")}
+              {uiText("Qadr account")}
               <select
                 value={accountId}
                 onChange={(e) => setAccountId(e.target.value)}
@@ -1358,7 +1358,7 @@ export function SmsAutoCaptureModal({
                   />
                   <span className="muted small">
                     {uiText(
-                      "Below this confidence, Fuloos sends a quick-categorize notification and syncs a draft to your Fuloos account.",
+                      "Below this confidence, Qadr sends a quick-categorize notification and syncs a draft to your Qadr account.",
                     )}
                   </span>
                 </label>
@@ -1499,7 +1499,7 @@ export function SmsAutoCaptureModal({
                         {selected === ready.length ? "Clear selection" : "Select " + ready.length + " ready"} ({selected} selected)
                       </button>}
                       {onTeach && backfillAccount && samples.length > 0 && <button type="button" className="secondary"
-                        onClick={() => onTeach({...samples[0], samples, accountId: backfillAccount.id, currency: backfillAccount.currency ?? "AED"})}>Teach Fuloos</button>}
+                        onClick={() => onTeach({...samples[0], samples, accountId: backfillAccount.id, currency: backfillAccount.currency ?? "AED"})}>Teach Qadr</button>}
                       <details><summary>Preview messages</summary>
                         {group.items.map(({ d, label, body }, i) => <div key={i} style={{padding: "8px 0"}}>
                           <strong>{label}</strong> {d.skipReason}

@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Fuloos — Your money, in view",
-  "short_name": "Fuloos",
+  "name": "Qadr Budget Tracker",
+  "short_name": "Qadr",
   "description": "AED personal finance tracker — accounts, income, expenses, budgets and recurring bills.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f7f8f5",
-  "theme_color": "#154c3c",
+  "background_color": "#FBF7F1",
+  "theme_color": "#54245F",
   "icons": [
     {
       "src": "/icons/icon.svg",

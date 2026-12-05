@@ -20,7 +20,7 @@ android {
     }
 
     defaultConfig {
-        applicationId "dev.danishali.fuloos"
+        applicationId "dev.danishali.qadr"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode resolvedVersionCode

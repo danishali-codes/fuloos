@@ -18,7 +18,17 @@ async function navTo(page: Page, name: string) {
     .click();
 }
 
-test.describe("Fuloos demo E2E critical flows", () => {
+test.describe("Qadr demo E2E critical flows", () => {
+  test("Qadr keeps the installed web app identity and existing login origin", async ({page}) => {
+    await page.goto("/");
+    await expect(page).toHaveTitle("Qadr Budget Tracker");
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://fuloos.danishali.dev/");
+    const manifest = await (await page.request.get("/manifest.webmanifest")).json();
+    expect(manifest).toMatchObject({name:"Qadr Budget Tracker", short_name:"Qadr", id:"/", start_url:"/", scope:"/"});
+    await enterDemo(page);
+    await expect(page.locator("aside").getByText("Qadr.", {exact:true})).toBeVisible();
+  });
+
   test("add account", async ({ page }) => {
     await enterDemo(page);
     await navTo(page, "Accounts");

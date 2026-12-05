@@ -133,7 +133,7 @@ export function QueueDock({ queue }: { queue: TaskQueue }) {
             <p className="queue-note">
               {" "}
               {uiText(
-                "You can keep using Fuloos. Keep this tab open until saving finishes.",
+                "You can keep using Qadr. Keep this tab open until saving finishes.",
               )}{" "}
             </p>
           )}

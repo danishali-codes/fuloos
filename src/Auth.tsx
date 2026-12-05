@@ -1,6 +1,6 @@
 import { translateText as uiText } from "./i18n";
 import React, { useEffect, useState } from "react";
-import { ArrowRight, Check, Leaf } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { BackendError, MfaRequiredError } from "./backend";
 import { AUTH_REDIRECT_ERROR_EVENT, backend } from "./client";
 import { errorMessage } from "./domain";
@@ -286,7 +286,7 @@ export function Auth({
       <section className="auth-story">
         <a className="brand" href="#">
           <span className="brand-icon">
-            <Leaf size={24} />
+            <img src="/icons/icon.svg" alt="" width={24} height={24} />
           </span>
           {t("brand.name")}.
         </a>
@@ -327,7 +327,7 @@ export function Auth({
         </div>
         <div className="auth-form">
           <span className="auth-tag">
-            <Leaf size={16} /> {t("auth.welcome")}
+            <img src="/icons/icon.svg" alt="" width={16} height={16} /> {t("auth.welcome")}
           </span>
           <h2>{signup ? t("auth.signUpTitle") : t("auth.signInTitle")}</h2>
           <p>{signup ? t("auth.signUpSubtitle") : t("auth.signInSubtitle")}</p>

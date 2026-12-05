@@ -374,7 +374,7 @@ export class SupabaseBackend implements FuloosBackend {
         );
       }
       return new MissingCollectionError(
-        "Fuloos backend is not configured yet. Apply the Supabase migrations before using live accounts.",
+        "Qadr backend is not configured yet. Apply the Supabase migrations before using live accounts.",
         404,
       );
     }
@@ -579,7 +579,7 @@ export class SupabaseBackend implements FuloosBackend {
     }
     const { data, error } = await this.client.auth.mfa.enroll({
       factorType: "totp",
-      friendlyName: "Fuloos Authenticator",
+      friendlyName: "Qadr Authenticator",
     });
     if (error || !data?.totp) {
       throw this.toError(

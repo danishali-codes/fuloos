@@ -123,7 +123,7 @@ export function validateSmsLink(
   existingLinks: ReadonlyArray<SmsAccountLink> = [],
 ): void {
   if (!draft.account_id || !accounts.some((a) => a.id === draft.account_id)) {
-    throw new Error("Choose a valid Fuloos account.");
+    throw new Error("Choose a valid Qadr account.");
   }
   const senders = draft.senders
     .map(normalizeSender)

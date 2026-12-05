@@ -240,7 +240,7 @@ test("account store falls back to browser storage until the server migration exi
   const m = createMockRemote();
   m.failList(
     new Error(
-      "Fuloos backend is not configured yet. Install the PocketBase migration before using live accounts.",
+      "Qadr backend is not configured yet. Install the PocketBase migration before using live accounts.",
     ),
   );
   const store = createAccountPresetStore(m.remote, storage);

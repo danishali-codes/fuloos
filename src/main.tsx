@@ -106,7 +106,6 @@ import {
   saveLocalProfile,
   type UserProfile,
 } from "./userProfile";
-import { Leaf } from "lucide-react";
 import {
   accountCurrency,
   balanceAsOfDate,
@@ -2254,7 +2253,7 @@ function App() {
   });
 
   if (checking)
-    return <div className="loading">{uiText("Opening Fuloos…")}</div>;
+    return <div className="loading">{uiText("Opening Qadr…")}</div>;
   if (!session && !demo)
     return apkMobile ? (
       <MobileAuth
@@ -2935,7 +2934,7 @@ function App() {
           )}
           </div>
           <footer>
-            <Leaf size={14} />
+            <img src="/icons/icon.svg" alt="" width={14} height={14} />
             <span>{t("footer.tagline")}</span>
             <span className="footer-brand">{t("footer.brand")}</span>
           </footer>

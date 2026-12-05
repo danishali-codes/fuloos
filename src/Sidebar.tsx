@@ -2,7 +2,6 @@ import {
   Inbox,
   Landmark,
   LayoutDashboard,
-  Leaf,
   LogOut,
   PiggyBank,
   ReceiptText,
@@ -70,7 +69,7 @@ export function Sidebar({
         }}
       >
         <span className="brand-icon">
-          <Leaf size={23} />
+          <img src="/icons/icon.svg" alt="" width={23} height={23} />
         </span>
         {t("brand.name")}<span className="brand-dot">.</span>
       </a>
@@ -108,7 +107,7 @@ export function Sidebar({
       </nav>
       <div className="sidebar-note">
         <span className="tiny-leaf">
-          <Leaf size={19} />
+          <img src="/icons/icon.svg" alt="" width={19} height={19} />
         </span>
         <b>{t("sidebar.noteTitle")}</b>
         <p>{t("sidebar.noteBody")}</p>

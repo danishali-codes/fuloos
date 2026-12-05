@@ -341,7 +341,7 @@ export function parseAndValidateBackup(rawText: string): {
     );
   }
   if (parsed.app !== undefined && parsed.app !== "fuloos") {
-    fail("Backup file is not a Fuloos backup.");
+    fail("Backup file is not a Qadr backup.");
   }
   let backupCurrency: string = DEFAULT_CURRENCY;
   if (parsed.currency !== undefined && parsed.currency !== null && parsed.currency !== "") {
