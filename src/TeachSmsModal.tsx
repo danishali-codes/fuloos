@@ -243,7 +243,7 @@ export function TeachSmsModal({
   return (
     <dialog
       ref={dialog}
-      className="modal"
+      className="modal sms-teach-modal"
       aria-labelledby="teach-sms-title"
       onCancel={(e) => {
         e.preventDefault();

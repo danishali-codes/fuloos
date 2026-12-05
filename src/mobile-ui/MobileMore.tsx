@@ -138,7 +138,7 @@ export function MobileMore({
         </span>
       </button>
 
-      {/* Workspace Grouped Section */}
+      <h2 className="m-section-title">{uiText("Workspace")}</h2>
       <div className="m-list-card">
         <button type="button" className="m-pref-row" onClick={onOpenSmsReview}>
           <span className="m-pref-left">
@@ -321,7 +321,7 @@ export function MobileMore({
         </button>
       </div>
 
-      {/* Preferences & Tools Section */}
+      <h2 className="m-section-title">{uiText("Settings")}</h2>
       <div className="m-list-card">
         <button type="button" className="m-pref-row" onClick={toggleTheme}>
           <span className="m-pref-left">

@@ -657,7 +657,7 @@ export function Editor({
   return (
     <dialog
       ref={dialog}
-      className="modal"
+      className="modal record-editor-modal"
       onCancel={(e) => {
         e.preventDefault();
         onClose();

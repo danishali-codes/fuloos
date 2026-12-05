@@ -1902,3 +1902,18 @@ body.is-apk-mode dialog.modal .modal-actions {
 @media (prefers-reduced-motion: reduce) {
   .m-app *, .m-app *::before, .m-app *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+.m-period-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.m-period-tools .m-month-pill { margin-inline-end: auto; }
+.m-app h2.m-section-title { margin: 8px 0 -8px; }
+.m-app .loading-inline { padding: 24px 16px; color: var(--m-text-2); }
+body.is-apk-mode dialog.modal:is(.sms-teach-modal, .record-editor-modal, .csv-modal, .settings-modal) {
+  width: min(100%, 520px) !important;
+  max-width: 100% !important;
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+}
+body.is-apk-mode dialog.modal :is(input:not([type=checkbox]):not([type=radio]), select, .modal-actions button) { min-height: 48px; }

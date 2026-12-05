@@ -144,7 +144,7 @@ export function MobileTransactions({
               onClick={onOpenSmsReview}
             >
               <MessageSquareText size={13} />
-              <span>{pendingAlertCount}</span>
+              <span>{pendingAlertCount} SMS</span>
             </button>
           )}
         </div>
@@ -158,6 +158,7 @@ export function MobileTransactions({
         <input
           type="search"
           className="m-search-input"
+          aria-label={uiText("Search merchant, category, note…")}
           placeholder={uiText("Search merchant, category, note…")}
           value={search}
           onChange={(e) => onSearch(e.target.value)}

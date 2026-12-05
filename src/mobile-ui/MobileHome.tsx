@@ -9,7 +9,6 @@ import {
   WifiOff,
 } from "lucide-react";
 import { budgetReport } from "../budgets";
-import type { Session } from "../client";
 import {
   accountCurrency,
   balance,
@@ -26,13 +25,9 @@ import {
   buildMonthlyCashflowBars,
 } from "./mobileAnalytics";
 import { formatMonthShort, MobileTxCard } from "./MobileTxRow";
-import { UserAvatar } from "../UserAvatar";
-import { resolveProfileDisplay, type UserProfile } from "../userProfile";
 
 export function MobileHome({
   ledger,
-  session,
-  userProfile,
   demo,
   online,
   month,
@@ -50,8 +45,6 @@ export function MobileHome({
   onOpenActivity,
   onOpenInsights,
   onOpenAccounts,
-  onOpenProfile,
-  onOpenMore,
   onOpenSmsReview,
   onOpenConfirmAmounts,
   onSelectTransaction,
@@ -59,8 +52,6 @@ export function MobileHome({
   onRetry,
 }: {
   ledger: Ledger;
-  session: Session | null;
-  userProfile?: UserProfile | null;
   demo: boolean;
   online: boolean;
   month: string;
@@ -78,8 +69,6 @@ export function MobileHome({
   onOpenActivity: () => void;
   onOpenInsights: () => void;
   onOpenAccounts: () => void;
-  onOpenProfile?: () => void;
-  onOpenMore: () => void;
   onOpenSmsReview: () => void;
   onOpenConfirmAmounts?: () => void;
   onSelectTransaction: (tx: Transaction) => void;
@@ -88,12 +77,6 @@ export function MobileHome({
 }) {
   const [heroTab, setHeroTab] = useState<"spend" | "balance">("spend");
   const repCurr = reportingCurrency(ledger);
-  const profileDisplay = resolveProfileDisplay({
-    profile: userProfile,
-    sessionUser: session?.user,
-    demo,
-    demoLabel: uiText("Demo"),
-  });
   const accountsById = useMemo(
     () => new Map(ledger.accounts.map((a) => [a.id, a])),
     [ledger.accounts],
@@ -192,49 +175,7 @@ export function MobileHome({
 
   return (
     <div className="m-page">
-      {/* Top Welcome Greeting + Utility Actions */}
-      <div className="m-topbar">
-        <button
-          type="button"
-          className="m-welcome-wrap"
-          onClick={onOpenProfile ?? onOpenMore}
-          aria-label={uiText("Profile")}
-        >
-          <UserAvatar
-            avatarUrl={profileDisplay.avatarUrl}
-            initials={profileDisplay.initials}
-            accent={profileDisplay.accent}
-            size={38}
-            alt={profileDisplay.displayName}
-            className="m-avatar"
-          />
-
-        </button>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <button
-            type="button"
-            className="m-icon-circle"
-            aria-label={hidden ? uiText("Show balances") : uiText("Hide balances")}
-            onClick={onToggleHidden}
-          >
-            {hidden ? <EyeOff size={15} /> : <Eye size={15} />}
-          </button>
-          <button
-            type="button"
-            className={`m-pill-btn ${pendingAlertCount > 0 ? "is-warn" : ""}`}
-            onClick={onOpenSmsReview}
-          >
-            <MessageSquareText size={13} />
-            <span>
-              {pendingAlertCount > 0 ? `${pendingAlertCount} SMS` : "SMS"}
-            </span>
-          </button>
-        </div>
-      </div>
-
-      {/* Month Pill Row + Compact Demo Pill */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+      <div className="m-period-tools">
         <div className="m-month-pill" role="group" aria-label={uiText("Month")}>
           <button
             type="button"
@@ -253,6 +194,14 @@ export function MobileHome({
           </button>
         </div>
 
+          <button
+            type="button"
+            className="m-icon-circle"
+            aria-label={hidden ? uiText("Show balances") : uiText("Hide balances")}
+            onClick={onToggleHidden}
+          >
+            {hidden ? <EyeOff size={15} /> : <Eye size={15} />}
+          </button>
         {demo && (
           <button type="button" className="m-pill-btn is-soft" onClick={onExitDemo}>
             {uiText("Demo · Sign in")}
@@ -272,7 +221,7 @@ export function MobileHome({
           className="m-alert-box is-error"
           style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
         >
-          <span>{error}</span>
+          <span role="alert">{error}</span>
           <button type="button" className="m-link-btn" style={{ color: "inherit" }} onClick={onRetry}>
             {uiText("Retry")}
           </button>
@@ -504,15 +453,14 @@ export function MobileHome({
       )}
 
       {/* Actionable 1-line SMS Review Strip */}
-      {pendingAlertCount > 0 && (
-        <button type="button" className="m-sms-strip" onClick={onOpenSmsReview}>
+      <button type="button" className="m-sms-strip" onClick={onOpenSmsReview}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
             <div className="m-sms-strip-icon" aria-hidden>
               <MessageSquareText size={16} />
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 12.5, fontWeight: 800, color: "var(--m-text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {pendingAlertCount} {uiText("bank SMS ready to review")}
+                {pendingAlertCount > 0 ? <>{pendingAlertCount} {uiText("bank SMS ready to review")}</> : uiText("SMS Inbox & Auto-Capture")}
               </div>
               {pendingAlertPreview && (
                 <div style={{ fontSize: 11, color: "var(--m-text-2)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -525,7 +473,6 @@ export function MobileHome({
             {uiText("Review")} →
           </span>
         </button>
-      )}
 
       {/* Recent Activity */}
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
