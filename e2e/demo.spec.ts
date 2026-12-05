@@ -62,7 +62,7 @@ test.describe("Qadr demo E2E critical flows", () => {
 
   test("add, edit, and delete transaction", async ({ page }) => {
     await enterDemo(page);
-    await navTo(page, "Transactions");
+    await navTo(page, "Activity");
 
     // Add transaction
     await page.getByRole("button", { name: "Add transaction" }).click();
@@ -111,7 +111,7 @@ test.describe("Qadr demo E2E critical flows", () => {
 
   test("CSV import happy path", async ({ page }) => {
     await enterDemo(page);
-    await navTo(page, "Transactions");
+    await navTo(page, "Activity");
     await page.getByRole("button", { name: "Import CSV" }).click();
 
     const dialog = page.getByRole("dialog");
@@ -148,7 +148,7 @@ test.describe("Qadr demo E2E critical flows", () => {
 
   test("SMS import happy path", async ({ page }) => {
     await enterDemo(page);
-    await navTo(page, "Transactions");
+    await navTo(page, "Activity");
     await page.getByRole("button", { name: "Import SMS" }).click();
 
     const dialog = page.getByRole("dialog");
@@ -215,7 +215,7 @@ test.describe("Qadr demo E2E critical flows", () => {
     await expect(catDialog).toBeHidden();
 
     // Record an expense in that category exceeding the budget limit
-    await navTo(page, "Transactions");
+    await navTo(page, "Activity");
     await page.getByRole("button", { name: "Add transaction" }).click();
     const txDialog = page.getByRole("dialog");
     await txDialog.getByLabel("Amount").fill("500");
@@ -243,7 +243,7 @@ test.describe("Qadr demo E2E critical flows", () => {
 
   test("reports render", async ({ page }) => {
     await enterDemo(page);
-    await navTo(page, "Reports");
+    await navTo(page, "Insights");
     await expect(
       page.getByRole("heading", { name: "Where it went" }),
     ).toBeVisible();
@@ -266,7 +266,7 @@ test.describe("Qadr demo E2E critical flows", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await enterDemo(page);
     await expect(
-      page.getByRole("heading", { name: "A clearer picture." }),
+      page.getByRole("heading", { name: "Home" }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Add transaction", exact: true }),
@@ -403,7 +403,7 @@ test.describe("Review regression browser flows", () => {
       .click();
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await expect(
-      page.getByText("نظرة عامة", { exact: true }).first(),
+      page.getByRole("heading", { name: "الرئيسية", exact: true }),
     ).toBeVisible();
   });
 });
@@ -412,7 +412,7 @@ test("PDF statements are extracted locally into a reviewable preview", async ({
   page,
 }) => {
   await enterDemo(page);
-  await navTo(page, "Transactions");
+  await navTo(page, "Activity");
   await page.getByRole("button", { name: "Import PDF", exact: true }).click();
   const content =
     "BT /F1 12 Tf 50 750 Td (01/11/2026 COFFEE REVIEW 12.50 DR) Tj ET";
@@ -452,7 +452,7 @@ test("receipt files survive editing a transaction in demo", async ({
   page,
 }) => {
   await enterDemo(page);
-  await navTo(page, "Transactions");
+  await navTo(page, "Activity");
   await page
     .getByRole("button", { name: "Add transaction", exact: true })
     .click();
@@ -483,7 +483,7 @@ test("captured alerts require confirmation and leave the pending queue after imp
   page,
 }) => {
   await enterDemo(page);
-  await navTo(page, "Transactions");
+  await navTo(page, "Activity");
   await page.getByRole("button", { name: /^Captured alerts/ }).click();
   const dialog = page.getByRole("dialog");
   const confirmations = dialog.getByRole("button", {

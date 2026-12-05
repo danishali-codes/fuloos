@@ -1,6 +1,6 @@
 import { translateText as uiText } from "./i18n";
 import React, { useEffect, useState } from "react";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, ChartNoAxesCombined, ReceiptText, Wallet } from "lucide-react";
 import { BackendError, MfaRequiredError } from "./backend";
 import { AUTH_REDIRECT_ERROR_EVENT, backend } from "./client";
 import { errorMessage } from "./domain";
@@ -282,7 +282,7 @@ export function Auth({
     }
   }
   return (
-    <div className="auth-layout">
+    <div className="auth-layout web-auth">
       <section className="auth-story">
         <a className="brand" href="#">
           <span className="brand-icon">
@@ -290,37 +290,18 @@ export function Auth({
           </span>
           {t("brand.name")}.
         </a>
-        <div>
-          <div className="eyebrow">{t("auth.eyebrow")}</div>
-          <h1>
-            {t("auth.heroLine1")}
-            <br />
-            {t("auth.heroLine2")}
-            <br />
-            <em>{t("auth.heroLine3")}</em>
-          </h1>
-          <p>
-            {t("auth.heroBody1")}
-            <br />
-            {t("auth.heroBody2")}
-            <br />
-            {t("auth.heroBody3")}
-          </p>
-          <div className="auth-features">
-            <span>
-              <Check size={17} /> {t("auth.feature1")}
-            </span>
-            <span>
-              <Check size={17} /> {t("auth.feature2")}
-            </span>
-            <span>
-              <Check size={17} /> {t("auth.feature3")}
-            </span>
+        <div className="web-landing">
+          <div className="eyebrow">{t("web.landingKicker")}</div>
+          <h1>{t("web.landingTitle")}</h1>
+          <p>{t("web.landingBody")}</p>
+          <div className="web-landing-features" aria-label={t("web.landingFeatures")}>
+            <div><Wallet size={19} aria-hidden /><span>{t("web.landingAccounts")}</span></div>
+            <div><ReceiptText size={19} aria-hidden /><span>{t("web.landingActivity")}</span></div>
+            <div><ChartNoAxesCombined size={19} aria-hidden /><span>{t("web.landingReports")}</span></div>
           </div>
         </div>
-        <small>{t("auth.storyFooter")}</small>
       </section>
-      <section className="auth-side">
+      <section className="auth-side" aria-label={t("web.accountAccess")}>
         <div className="auth-theme-toggle">
           <LanguageToggle />
           <ThemeToggle />

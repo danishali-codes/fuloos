@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   BarChart3,
+  House,
   Inbox,
   Landmark,
-  LayoutDashboard,
   LogOut,
   Menu,
   MessageSquareText,
@@ -20,13 +20,14 @@ import {
 } from "lucide-react";
 import { backend, type Session } from "./client";
 import { emptyLedger, type Ledger } from "./domain";
-import { useLocale, type TranslationKey } from "./i18n";
+import { useLocale, translateText } from "./i18n";
+import { webPageLabelKey } from "./AppHeader";
 
 const PRIMARY_TABS = [
-  { name: "Overview", icon: LayoutDashboard },
+  { name: "Overview", icon: House },
   { name: "Transactions", icon: ReceiptText },
-  { name: "Budgets", icon: PiggyBank },
   { name: "Accounts", icon: Wallet },
+  { name: "Reports", icon: BarChart3 },
 ] as const;
 
 const MORE_PAGES = [
@@ -34,7 +35,7 @@ const MORE_PAGES = [
   { name: "Recurring", icon: Repeat },
   { name: "Goals", icon: Target },
   { name: "Net Worth", icon: Landmark },
-  { name: "Reports", icon: BarChart3 },
+  { name: "Budgets", icon: PiggyBank },
   { name: "Categories", icon: Tags },
 ] as const;
 
@@ -104,7 +105,7 @@ export function MobileNav({
                   </span>
                 )}
               </span>
-              <span>{t(`nav.${name}` as TranslationKey)}</span>
+              <span>{t(webPageLabelKey(name))}</span>
             </button>
           );
         })}
@@ -120,7 +121,7 @@ export function MobileNav({
               <span className="mobile-nav-dot" aria-hidden />
             )}
           </span>
-          <span>More</span>
+          <span>{translateText("More")}</span>
         </button>
       </nav>
 
@@ -128,7 +129,7 @@ export function MobileNav({
         <dialog
           ref={moreDialog}
           className="mobile-sheet-backdrop"
-          aria-label="More workspace sections"
+          aria-label={translateText("More workspace sections")}
           onCancel={() => setMoreOpen(false)}
           onClick={() => setMoreOpen(false)}
         >
@@ -165,7 +166,7 @@ export function MobileNav({
                   onClick={() => go(name)}
                 >
                   <Icon size={19} />
-                  <span>{t(`nav.${name}` as TranslationKey)}</span>
+                  <span>{t(webPageLabelKey(name))}</span>
                 </button>
               ))}
             </div>

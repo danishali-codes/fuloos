@@ -9,6 +9,13 @@ import { ThemeToggle } from "./ThemeToggle";
 import { UserAvatar } from "./UserAvatar";
 import { resolveProfileDisplay, type UserProfile } from "./userProfile";
 
+export function webPageLabelKey(page: string): TranslationKey {
+  if (page === "Overview") return "web.home";
+  if (page === "Transactions") return "web.activity";
+  if (page === "Reports") return "web.insights";
+  return `nav.${page}` as TranslationKey;
+}
+
 export function AppTopbar({
   page,
   demo,
@@ -37,7 +44,7 @@ export function AppTopbar({
     <header className="topbar">
       <span>
         {t("topbar.breadcrumb")} <span className="slash">/</span>{" "}
-        <b>{t(`nav.${page}` as TranslationKey)}</b>
+        <b>{t(webPageLabelKey(page))}</b>
       </span>
       <div className="topbar-right">
         <LanguageToggle />
@@ -109,11 +116,13 @@ export function AppPageHeader({
   }) => void;
 }) {
   const { t } = useLocale();
-  const title =
-    page === "Overview"
-      ? t("header.title.Overview")
-      : t(`nav.${page}` as TranslationKey);
-  const subtitle = t(`header.subtitle.${page}` as TranslationKey);
+  const title = t(webPageLabelKey(page));
+  const subtitle = t(
+    page === "Overview" ? "web.homeDescription"
+      : page === "Transactions" ? "web.activityDescription"
+      : page === "Reports" ? "web.insightsDescription"
+      : `header.subtitle.${page}` as TranslationKey,
+  );
   const primaryActionLabel =
     page === "Accounts"
       ? t("action.addAccount")
@@ -138,9 +147,8 @@ export function AppPageHeader({
           </button>
         </div>
       )}
-      <div className="page-heading">
+      <div className="page-heading" id="workspace-heading">
         <div>
-          <div className="eyebrow">{t("header.eyebrow")}</div>
           <h1>{title}</h1>
           <p>{subtitle}</p>
         </div>
