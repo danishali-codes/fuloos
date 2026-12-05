@@ -43,7 +43,7 @@ import {
   platformBridge,
   type SmsPermissionStatus,
 } from "../mobile/platformBridge";
-import type { SmsAccountLink } from "../mobile/smsLinks";
+import type { SmsAccountLink, SmsLinkAction } from "../mobile/smsLinks";
 
 interface AlertEditState {
   account_id?: string;
@@ -64,7 +64,9 @@ export function MobileSmsInbox({
   onImportAlert,
   onDismissAlert,
   onAddAlert,
-  onOpenFullSmsSetup,
+  demo,
+  onLinkAction,
+  onLinksChange,
 }: {
   ledger: Ledger;
   owner: string;
@@ -74,8 +76,12 @@ export function MobileSmsInbox({
   onImportAlert: (alert: CapturedAlert, tx: ImportTransaction) => Promise<void>;
   onDismissAlert: (alertId: string) => Promise<void>;
   onAddAlert: (draft: Omit<CapturedAlert, "id">) => Promise<void>;
-  onOpenFullSmsSetup: (accountId?: string) => void;
+  demo: boolean;
+  onLinkAction: (action: SmsLinkAction) => void;
+  onLinksChange: (links: SmsAccountLink[]) => Promise<void>;
 }) {
+  const [catchUpStatus, setCatchUpStatus] = useState("");
+  const [removeLinkId, setRemoveLinkId] = useState<string | null>(null);
   const [tab, setTab] = useState<"queue" | "links">("queue");
   const [modelState, setModelState] = useState<ModelState>({ status: "loading" });
   const [settings, setSettings] = useState<LearningSettings | null>(null);
@@ -313,6 +319,34 @@ export function MobileSmsInbox({
     totalInRun > 0
       ? Math.max(10, Math.round(((reviewedInSession + 1) / totalInRun) * 100))
       : 100;
+
+  async function scanMissedSms() {
+    setBusy(true);
+    setError("");
+    setCatchUpStatus("");
+    try {
+      const queued = await platformBridge.triggerCatchUpSync();
+      setCatchUpStatus(uiText(queued ? "SMS catch-up scan started." : "SMS catch-up is unavailable on this device."));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateLink(link: SmsAccountLink, remove = false) {
+    setBusy(true);
+    setError("");
+    try {
+      await onLinksChange(remove ? smsLinks.filter(item => item.id !== link.id) :
+        smsLinks.map(item => item.id === link.id ? { ...item, enabled: !item.enabled } : item));
+      setRemoveLinkId(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="m-sms-screen">
@@ -870,6 +904,7 @@ export function MobileSmsInbox({
         /* Bank Links & Native Android Permissions Tab */
         <div className="m-sms-body">
           {error && <div className="m-alert-box is-error">{error}</div>}
+          {catchUpStatus && <p role="status" className="m-alert-box">{catchUpStatus}</p>}
 
           <div className="m-card" style={{ padding: 14, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
@@ -937,7 +972,7 @@ export function MobileSmsInbox({
               {smsLinks.map((link) => {
                 const acc = accountsById.get(link.account_id);
                 return (
-                  <div key={link.id} className="m-pref-row">
+                  <section key={link.id} className="m-sms-link-card" aria-label={acc?.name || link.senders.join(", ")}>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 13.5, fontWeight: 800 }}>
                         {link.senders.join(", ")}{" "}
@@ -954,14 +989,29 @@ export function MobileSmsInbox({
                           : `${uiText("Auto")} ≥ ${Math.round((link.confidence_threshold ?? 0.6) * 100)}%`}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="m-pill-btn is-soft"
-                      onClick={() => onOpenFullSmsSetup(link.account_id)}
-                    >
-                      <History size={13} /> {uiText("Backfill")}
-                    </button>
-                  </div>
+                    <span className="m-mini-tag">{uiText(link.enabled ? "Active" : "Paused")}</span>
+                    <div className="m-sms-link-actions">
+                      <button type="button" className="m-pill-btn is-soft" disabled={busy || !(demo || perms?.readSms)}
+                        onClick={() => onLinkAction({ kind: "backfill", link })}>
+                        <History size={13} /> {uiText("Backfill")}
+                      </button>
+                      <button type="button" className="m-pill-btn" disabled={busy} onClick={() => void updateLink(link)}>
+                        {uiText(link.enabled ? "Pause" : "Resume")}
+                      </button>
+                      <button type="button" className="m-pill-btn" disabled={busy} onClick={() => onLinkAction({ kind: "edit", link })}>
+                        {uiText("Edit")}
+                      </button>
+                      <button type="button" className="m-pill-btn" disabled={busy} onClick={() => setRemoveLinkId(link.id)}>
+                        {uiText("Remove")}
+                      </button>
+                    </div>
+                    {removeLinkId === link.id && <div className="m-sms-link-confirm" role="group" aria-label={uiText("Confirm removing SMS link")}
+                      onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); setRemoveLinkId(null); } }}>
+                      <p>{uiText("Stop monitoring this sender for this account? Existing transactions and inbox drafts are kept.")}</p>
+                      <button type="button" className="m-pill-btn" autoFocus onClick={() => setRemoveLinkId(null)}>{uiText("Cancel")}</button>
+                      <button type="button" className="m-pill-btn is-soft" disabled={busy} onClick={() => void updateLink(link, true)}>{uiText("Remove link")}</button>
+                    </div>}
+                  </section>
                 );
               })}
             </div>
@@ -970,10 +1020,17 @@ export function MobileSmsInbox({
           <button
             type="button"
             className="m-primary-btn"
-            onClick={() => onOpenFullSmsSetup()}
+            disabled={!ledger.accounts.length}
+            onClick={() => onLinkAction({ kind: "add" })}
           >
-            <Plus size={16} /> {uiText("Link Bank Sender / Run Backfill")}
+            <Plus size={16} /> {uiText("Link bank sender")}
           </button>
+
+          {perms?.readSms && smsLinks.some(link => link.enabled) && <button
+            type="button" className="m-google-btn" disabled={busy} onClick={() => void scanMissedSms()}
+          >
+            <History size={15} /> {uiText("Scan missed SMS")}
+          </button>}
 
           <button
             type="button"

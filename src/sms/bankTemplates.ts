@@ -105,6 +105,15 @@ export const HANDWRITTEN_BANK_TEMPLATES: Record<string, BankTemplateRule[]> = {
   ],
 
   DIB: [
+    // DIB account purchases explicitly identify a merchant after the date.
+    {
+      id: "DIB/account_purchase",
+      type: "purchase",
+      regex: new RegExp(
+        `^(?:Online|POS)\\s+Purchase\\s+of\\s+${CUR_AMT}\\s+from\\s+(?:your\\s+)?(?:a/c|account)\\s*(?:no\\.?\\s*)?\\S+\\s+on\\s+\\d{1,2}[-/][A-Za-z0-9]{1,3}[-/]\\d{2,4}(?:\\s+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)?\\s+(?:from|at)\\s+(?<merchant_raw>.+?)(?=\\s*\\.\\s*(?:Available|Avl)|$)${OPT_BAL}`,
+        "is",
+      ),
+    },
     // Cash withdrawal on DIB debit/credit card
     {
       id: "DIB/atm_withdrawal",
@@ -342,7 +351,7 @@ const PROMO_KEYWORDS_RE =
   /\b(?:exclusive\s+offer|special\s+offer|limited[- ]time\s+offer|win\s+big|stand\s+a\s+chance\s+to\s+win|chance\s+to\s+win|\d+%\s*off\b|discount\s+up\s+to|cashback\s+offer|apply\s+now|pre[- ]approved|enjoy\s+\d+%|spend\s+and\s+win|get\s+\d+%\s*off)\b/i;
 
 const TRANSACTION_VERB_RE =
-  /(?:\b(?:debited|deducted|purchase|spent|used\s+for|charged|paid|withdrawn|withdrawal|transferred|credited|deposited|received|refund|refunded|reversed|salary|processed|payment\s+of|payment\s+instructions)\b|خصم|شراء|سحب|إيداع|ايداع|استرداد|راتب|تحويل)/i;
+  /(?:\b(?:debited|deducted|(?:has|was|is)\s+been\s+drawn|(?:was|is)\s+drawn|purchase|spent|used\s+for|charged|paid|withdrawn|withdrawal|transferred|credited|deposited|received|refund|refunded|reversed|salary|processed|payment\s+of|payment\s+instructions)\b|خصم|شراء|سحب|إيداع|ايداع|استرداد|راتب|تحويل)/i;
 
 const BALANCE_NOTICE_RE =
   /(?:\b(?:available\s+bal(?:ance)?|avl\.?\s*bal(?:ance)?|current\s+(?:account\s+)?bal(?:ance)?|account\s+bal(?:ance)?|closing\s+bal(?:ance)?)\b|(?:ال)?رصيد(?:\s+(?:المتاح|الحالي)))/i;
@@ -351,6 +360,9 @@ const BALANCE_NOTICE_RE =
 export function isPromoSms(text: string): boolean {
   const norm = normalizeSmsDigits(text).replace(/\s+/g, " ").trim();
   if (!PROMO_KEYWORDS_RE.test(norm)) return false;
+  const marketingPurchase = /\b(?:your\s+next|minimum\s+spend|eligible|future|qualifying|when\s+you|shop\s+now)\b/i;
+  const settled = /\b(?:debited|deducted|credited|used\s+for|was\s+charged|purchase\s+(?:was\s+)?(?:made|completed|approved))\b/i;
+  if (marketingPurchase.test(norm) && !settled.test(norm)) return true;
   return !TRANSACTION_VERB_RE.test(norm);
 }
 

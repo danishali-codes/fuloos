@@ -1918,3 +1918,21 @@ body.is-apk-mode dialog.modal:is(.sms-teach-modal, .record-editor-modal, .csv-mo
   padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px)) !important;
 }
 body.is-apk-mode dialog.modal :is(input:not([type=checkbox]):not([type=radio]), select, .modal-actions button) { min-height: 48px; }
+
+.m-sms-link-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 12px 14px;
+}
+.m-sms-link-card + .m-sms-link-card { border-block-start: 1px solid var(--m-line); }
+.m-sms-link-actions, .m-sms-link-confirm {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.m-sms-link-actions > button, .m-sms-link-confirm > button { min-block-size: 40px; }
+.m-sms-link-confirm { border-block-start: 1px solid var(--m-line); padding-block-start: 8px; }
+.m-sms-link-confirm > p { inline-size: 100%; margin: 0; font-size: 12px; }

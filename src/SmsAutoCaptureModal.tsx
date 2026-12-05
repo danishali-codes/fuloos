@@ -50,6 +50,7 @@ import {
   validateSmsLink,
   type DiscoveredSmsSender,
   type SmsAccountLink,
+  type SmsLinkAction,
   type SmsAutoAddMode,
 } from "./mobile/smsLinks";
 import {
@@ -63,6 +64,7 @@ import {
   type SmsDecision,
   type SmsEngineContext,
   canImportSms,
+  backfillReviewBody,
   computeSmsHash,
 } from "./mobile/smsPipeline";
 
@@ -82,6 +84,7 @@ export function SmsAutoCaptureModal({
   links,
   learnedTemplates = [],
   initialAccountId,
+  entryAction,
   savedGroup,
   backendKind,
   onLinksChange,
@@ -101,6 +104,7 @@ export function SmsAutoCaptureModal({
   links: SmsAccountLink[];
   learnedTemplates?: LearnedTemplate[];
   initialAccountId?: string;
+  entryAction?: SmsLinkAction;
   backendKind: "supabase" | "pocketbase";
   savedGroup?: { items: UnparsedSmsItem[]; link: SmsAccountLink } | null;
   onLinksChange: (next: SmsAccountLink[]) => Promise<void>;
@@ -125,7 +129,7 @@ export function SmsAutoCaptureModal({
   const linksRef = useRef(links);
   linksRef.current = links;
   const [view, setView] = useState<ModalView>(
-    initialAccountId ? "link_form" : "overview",
+    entryAction?.kind === "backfill" ? "backfill" : entryAction || initialAccountId ? "link_form" : "overview",
   );
   const [perms, setPerms] = useState<SmsPermissionStatus | null>(null);
   const [senders, setSenders] = useState<DiscoveredSmsSender[]>([]);
@@ -228,6 +232,12 @@ export function SmsAutoCaptureModal({
       void refreshSenders();
     }
   }, [view, canReadNativeSms, demo]);
+
+  useEffect(() => {
+    if (entryAction?.kind === "edit") startEditLink(entryAction.link);
+    if (entryAction?.kind === "add") startNewLink();
+    if (entryAction?.kind === "backfill") void runHistoricalScan(entryAction.link);
+  }, []);
 
   async function refreshSenders() {
     setLoadingSenders(true);
@@ -361,7 +371,8 @@ export function SmsAutoCaptureModal({
         await runHistoricalScan(draft, nextLinks);
       } else {
         setStatusMsg("SMS account link saved.");
-        setView("overview");
+        if (entryAction) onClose();
+        else setView("overview");
       }
     } catch (e) {
       setError(errorMessage(e));
@@ -425,7 +436,7 @@ export function SmsAutoCaptureModal({
         if (transactionIds.has(smsRecordId(targetLink.account_id, hash, backendKind))) processedSmsHashes.push(hash);
       }
       const ctx: SmsEngineContext = {
-        links: [targetLink, ...activeLinks.filter((l) => l.id !== targetLink.id)],
+        links: [{ ...targetLink, enabled: true }, ...activeLinks.filter((l) => l.id !== targetLink.id)],
         accounts: ledger.accounts.map((a) => ({
           id: a.id,
           name: a.name,
@@ -457,8 +468,15 @@ export function SmsAutoCaptureModal({
       const rawByHash: Record<string, RawNativeSms> = {};
       const bodyByHash = new Map<string, string>();
       const decisions = allMessages.map((m) => {
-        const d = processSingleSms(m, ctx, prepared);
-        if (d.smsHash) {
+        const parsed = processSingleSms(m, ctx, prepared);
+        // Money-looking messages without a validated amount go to the local
+        // format editor, not the merchant categorizer or a zero-value draft.
+        const d: SmsDecision = parsed.parsedV1?.kind === "unknown" && parsed.warnings?.includes("low_confidence_parse")
+          ? { ...parsed, action: "unparsed", skipCategory: "unparsed", transaction: undefined }
+          : parsed;
+        // Keep OTP bodies out of component state, including duplicate/other-card messages.
+        const reviewBody = backfillReviewBody(m.body);
+        if (d.smsHash && reviewBody) {
           rawByHash[d.smsHash] = m;
         }
         // Messages routed to a different card link on the same bank sender are shown
@@ -481,9 +499,9 @@ export function SmsAutoCaptureModal({
           d.action === "unparsed" &&
           d.skipCategory !== "balance_notice" &&
           d.smsHash &&
-          m.body
+          reviewBody
         ) {
-          bodyByHash.set(d.smsHash, m.body);
+          bodyByHash.set(d.smsHash, reviewBody);
         }
         if (savedItems && d.transaction && !d.duplicate) {
           return { ...d, action: "unparsed" as const, skipCategory: "unparsed" as const };
@@ -543,10 +561,15 @@ export function SmsAutoCaptureModal({
       const label = d.duplicate ? "Duplicate" : excluded ? "Different account" :
         canImportSms(d) ? "Ready" : ["otp", "declined", "promo", "balance_notice"].includes(d.skipCategory ?? "")
         ? "Non-transaction alert" : "Needs amount or format review";
-      return { d, label, body: raw?.body ?? d.maskedPreview, sender: d.sender,
+      return { d, label, body: raw ? backfillReviewBody(raw.body) : "", sender: d.sender,
         received_at: new Date(d.timestampMs).toISOString(), sms_hash: d.smsHash };
     }));
-    return clusterUnparsedSms(rows);
+    const actionable = rows.filter(row => row.label === "Ready" || row.label === "Needs amount or format review");
+    return clusterUnparsedSms(actionable).sort((a, b) =>
+      Number(b.items.some(row => row.label === "Ready" || row.d.warnings?.includes("ambiguous_dib_debit"))) -
+      Number(a.items.some(row => row.label === "Ready" || row.d.warnings?.includes("ambiguous_dib_debit")))
+      || b.count - a.count);
+
   }, [backfillSummary, backfillLink, backfillEngineCtx, backfillRawByHash]);
 
   function exclusionSummary(included: number) {
@@ -558,6 +581,10 @@ export function SmsAutoCaptureModal({
         if (label !== "Ready") counts.set(label, (counts.get(label) ?? 0) + 1);
       }
     }
+    if (backfillSummary?.duplicateCount) counts.set("Duplicate", backfillSummary.duplicateCount);
+    const blocked = backfillSummary?.skippedCount ?? 0;
+    const other = Math.max(0, blocked - reviewGroups.reduce((total, group) => total + group.count, 0));
+    if (other) counts.set("Other excluded", other);
     const details = [...counts].map(([label, count]) => count + " " + label.toLowerCase());
     return ` ${excluded} messages excluded. ${details.join(" · ")}`;
   }
@@ -584,7 +611,7 @@ export function SmsAutoCaptureModal({
       ...backfillSummary.lowConfidenceItems,
       ...rescuedList,
     ].filter((d) => {
-      if (!d.transaction || d.duplicate) return false;
+      if (!canImportSms(d) || !d.transaction) return false;
       if (minDate && d.transaction.date < minDate) return false;
       return true;
     });
@@ -617,7 +644,7 @@ export function SmsAutoCaptureModal({
       const stagedHashes = new Set(parsedDecisions.map((d) => d.smsHash));
       const nonStaged = backfillAllDecisions
         .filter(
-          (d) => !d.duplicate && !stagedHashes.has(d.smsHash) && d.skipCategory !== "other_card",
+          (d) => !d.duplicate && !stagedHashes.has(d.smsHash) && d.skipCategory !== "other_card" && d.action !== "unparsed" && !canImportSms(d),
         )
         .map((d) => ({
           smsHash: d.smsHash,
@@ -633,7 +660,8 @@ export function SmsAutoCaptureModal({
         (max, d) => Math.max(max, d.timestampMs || 0),
         0,
       );
-      if (!savedGroup && scannedNewestTs > (backfillLink.last_synced_at || 0)) {
+      if (!savedGroup && !reviewGroups.some(group => group.items.some(item => !stagedHashes.has(item.sms_hash)))
+        && scannedNewestTs > (backfillLink.last_synced_at || 0)) {
         const updatedLinks = linksRef.current.map((l) =>
           l.id === backfillLink.id
             ? {
@@ -652,7 +680,8 @@ export function SmsAutoCaptureModal({
         `Sent ${stagedCount} transactions to your Triage Inbox (no SMS text uploaded). ${exclusionSummary(stagedCount).trim()}`,
       );
       setImportProgress(null);
-      setView("overview");
+      if (!entryAction) setView("overview");
+      else setBackfillSummary(null);
     } catch (e) {
       setError(errorMessage(e));
       setImportProgress(null);
@@ -780,7 +809,7 @@ export function SmsAutoCaptureModal({
               .filter(
                 (d) =>
                   !d.duplicate && !importedHashes.has(d.smsHash) &&
-                  d.skipCategory !== "other_card",
+                  d.skipCategory !== "other_card" && d.action !== "unparsed" && !canImportSms(d),
               )
               .map((d) => ({
                 smsHash: d.smsHash,
@@ -792,7 +821,8 @@ export function SmsAutoCaptureModal({
               await platformBridge.markHashesProcessed(nonImportedEntries, owner);
             }
 
-            if (!savedGroup && scannedNewestTs > (backfillLinkSnapshot.last_synced_at || 0)) {
+            if (!savedGroup && !reviewGroups.some(group => group.items.some(item => !importedHashes.has(item.sms_hash)))
+              && scannedNewestTs > (backfillLinkSnapshot.last_synced_at || 0)) {
               const updatedLinks = linksRef.current.map((l) =>
                 l.id === backfillLinkSnapshot.id
                   ? {
@@ -828,7 +858,8 @@ export function SmsAutoCaptureModal({
           : `Queued ${toImport.length} transactions from ${backfillLinkSnapshot.senders.join(", ")} for import. Hashes and catch-up sync will finalize automatically as each batch saves.` + outcome,
       );
       setImportProgress(null);
-      setView("overview");
+      if (!entryAction) setView("overview");
+      else setBackfillSummary(null);
     } catch (e) {
       setError(errorMessage(e));
       setImportProgress(null);
@@ -1096,7 +1127,7 @@ export function SmsAutoCaptureModal({
                           className="icon-button"
                           disabled={busy}
                           aria-label={uiText("Remove SMS link")}
-                          onClick={() => void handleDeleteLink(link.id)}
+                          onClick={() => { if (window.confirm(uiText("Remove this SMS link? Existing transactions and inbox drafts are kept."))) void handleDeleteLink(link.id); }}
                         >
                           <Trash2 size={15} />
                         </button>
@@ -1370,7 +1401,7 @@ export function SmsAutoCaptureModal({
                 type="button"
                 className="secondary"
                 disabled={busy}
-                onClick={() => savedGroup ? onClose() : setView("overview")}
+                onClick={() => savedGroup || entryAction ? onClose() : setView("overview")}
               >
                 {uiText("Back")}
               </button>
@@ -1411,18 +1442,16 @@ export function SmsAutoCaptureModal({
               </div>
             ) : backfillSummary ? (() => {
               const rescuedCount = Object.keys(rescuedByHash).length;
-              const totalSkippedRaw =
-                backfillSummary.skippedCount + backfillSummary.duplicateCount;
-              const remainingSkipped = Math.max(
-                0,
-                totalSkippedRaw - rescuedCount,
-              );
+              const reviewCount = reviewGroups.reduce((total, group) => total + group.count, 0);
+              const otherExcluded = Math.max(0, backfillSummary.skippedCount - reviewCount);
+              const totalOutsideImport = otherExcluded + backfillSummary.duplicateCount;
+              const actionHashes = new Set(reviewGroups.flatMap(group => group.items.map(item => item.sms_hash)));
               const minDate = onlySinceOpeningDate ? backfillAccount?.opening_date : undefined;
               const included = [...backfillSummary.readyToImport, ...backfillSummary.lowConfidenceItems,
                 ...Object.values(rescuedByHash)].filter(d => d.transaction && !d.duplicate &&
                   (!minDate || d.transaction.date >= minDate));
               const totalToInclude = included.filter(canImportSms).length;
-              const totalToStage = included.length;
+              const totalToStage = totalToInclude;
               return (
               <>
                 <div className="sms-backfill-stats">
@@ -1446,8 +1475,12 @@ export function SmsAutoCaptureModal({
                     </strong>
                   </div>
                   <div className="sms-stat-tile">
-                    <span>{uiText("Skipped / Dupes")}</span>
-                    <strong>{remainingSkipped}</strong>
+                    <span>{uiText("Check formats")}</span>
+                    <strong>{reviewCount - rescuedCount}</strong>
+                  </div>
+                  <div className="sms-stat-tile">
+                    <span>{uiText("Duplicates")}</span>
+                    <strong>{backfillSummary.duplicateCount}</strong>
                   </div>
                 </div>
 
@@ -1482,26 +1515,33 @@ export function SmsAutoCaptureModal({
                 )}
 
                 {reviewGroups.length > 0 && <section className="sms-skip-breakdown">
-                  <h4>Review skipped messages</h4>
-                  <p className="muted small">Select recognized transactions by sender and format. OTPs, declined payments, promotions and balance notices stay excluded.</p>
+                  <h4>{uiText("Check transaction formats")}</h4>
+                  <p className="muted small">{uiText("Select matching transactions together, or teach Qadr when the amount, merchant or transfer details are unclear.")}</p>
                   {reviewGroups.map(group => {
                     const ready = group.items.filter(row => row.label === "Ready").map(row => row.d);
                     const samples = group.items.filter(row => row.label === "Needs amount or format review" && backfillRawByHash[row.sms_hash])
                       .map(({ body, sender, received_at, sms_hash }) => ({ body, sender, received_at, sms_hash }));
                     const selected = ready.filter(d => rescuedByHash[d.smsHash]).length;
+                    const first = group.items[0];
+                    const formatLabel = first.d.warnings?.includes("ambiguous_dib_debit")
+                      ? /\btransfer\b/i.test(first.body) ? "Transfer details to verify"
+                        : /\b(?:fee|charge|commission|vat)\b/i.test(first.body) ? "Fee details to verify"
+                          : "Debit details to verify"
+                      : first.d.transaction?.payee || (ready.length ? "Recognised format" : "Unrecognised format");
                     const counts = new Map<string, number>();
                     for (const row of group.items) counts.set(row.label, (counts.get(row.label) ?? 0) + 1);
-                    return <article key={group.cluster_hash} style={{padding: "10px 0", borderTop: "1px solid var(--border)", overflowWrap: "anywhere"}}>
-                      <strong>{group.sender_display} · {group.count} messages</strong>
-                      <p>{group.items[0].d.maskedPreview}</p>
+                    return <article key={group.cluster_hash} className="sms-format-review">
+                      <strong>{uiText(formatLabel)}</strong>
+                      <p className="muted small">{group.sender_display} · {group.count} {uiText("messages")}</p>
+                      {group.items[0].d.warnings?.includes("ambiguous_dib_debit") && <p className="muted">{uiText("Money left the account. Confirm what it was for before importing.")}</p>}
                       <p>{[...counts].map(([label, count]) => count + " " + label.toLowerCase()).join(" · ")}</p>
                       {ready.length > 0 && <button type="button" className="secondary" onClick={() => selectRescues(ready, selected !== ready.length)}>
                         {selected === ready.length ? "Clear selection" : "Select " + ready.length + " ready"} ({selected} selected)
                       </button>}
                       {onTeach && backfillAccount && samples.length > 0 && <button type="button" className="secondary"
                         onClick={() => onTeach({...samples[0], samples, accountId: backfillAccount.id, currency: backfillAccount.currency ?? "AED"})}>Teach Qadr</button>}
-                      <details><summary>Preview messages</summary>
-                        {group.items.map(({ d, label, body }, i) => <div key={i} style={{padding: "8px 0"}}>
+                      <details><summary>{uiText("Preview messages")}</summary>
+                        {group.items.slice(0, 5).map(({ d, label, body }, i) => <div key={i} className="sms-format-sample">
                           <strong>{label}</strong> {d.skipReason}
                           {label === "Ready" && d.transaction && <label className="sms-checkbox-row">
                             <input type="checkbox" checked={Boolean(rescuedByHash[d.smsHash])} onChange={e => selectRescues([d], e.target.checked)} />
@@ -1509,11 +1549,23 @@ export function SmsAutoCaptureModal({
                           </label>}
                           <p>{body}</p>
                         </div>)}
+                        {group.count > 5 && <small className="muted">{uiText("Showing the first 5 examples of this format.")}</small>}
                       </details>
                     </article>;
                   })}
                 </section>}
 
+                {totalOutsideImport > 0 && <details className="sms-skip-breakdown">
+                  <summary>{totalOutsideImport} {uiText("duplicates and other excluded messages")}</summary>
+                  <ul>
+                    {backfillSummary.duplicateCount > 0 && <li>{backfillSummary.duplicateCount} {uiText("duplicates")}</li>}
+                    {backfillSummary.skippedBuckets.filter(bucket => bucket.category !== "duplicate").map(bucket => {
+                      const count = bucket.decisions.filter(decision => !actionHashes.has(decision.smsHash)).length;
+                      return count > 0 ? <li key={bucket.category}>{count} {uiText(bucket.pluralLabel)}</li> : null;
+                    })}
+                  </ul>
+                  <p className="muted small">{uiText("Verification codes and other non-transaction messages cannot be previewed or imported.")}</p>
+                </details>}
                 {backfillSummary.lowConfidenceItems.some(d => !canImportSms(d)) && <p role="status">Rows with a missing amount or possible duplicate are excluded from ledger import. Review missing amounts in Triage Inbox.</p>}
                 {backfillSummary.merchantGroups.length > 0 && (
                   <div className="sms-merchant-review">
@@ -1613,7 +1665,7 @@ export function SmsAutoCaptureModal({
                     type="button"
                     className="secondary"
                     disabled={busy}
-                    onClick={() => savedGroup ? onClose() : setView("overview")}
+                    onClick={() => savedGroup || entryAction ? onClose() : setView("overview")}
                   >
                     {uiText("Back")}
                   </button>
@@ -1676,7 +1728,15 @@ export function SmsAutoCaptureModal({
                 )}
               </>
               );
-            })() : null}
+            })() : entryAction && statusMsg ? (
+              <div className="sms-footer-actions">
+                <button type="button" className="secondary" onClick={onClose}>{uiText("Back to Bank Links")}</button>
+                {onOpenTriageInbox && <button type="button" className="primary" onClick={() => {
+                  onClose();
+                  onOpenTriageInbox();
+                }}>{uiText("Open Triage Inbox")}</button>}
+              </div>
+            ) : null}
           </div>
         )}
       </div>

@@ -678,3 +678,8 @@ button.phone-account-trigger { display: none; }
   button.phone-account-trigger { display: inline-flex; min-width: 44px; min-height: 44px; }
   .accounts .desktop-account-actions, .account-top .desktop-account-actions { display: none; }
 }
+
+.sms-auto-modal .sms-format-review { padding-block: 10px; border-block-start: 1px solid var(--border); overflow-wrap: anywhere; }
+.sms-auto-modal .sms-format-review button { margin: 4px 6px 4px 0; }
+.sms-auto-modal .sms-format-review details { margin-block-start: 8px; }
+.sms-auto-modal .sms-format-sample { padding-block: 8px; border-block-end: 1px solid var(--border); }

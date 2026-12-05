@@ -13,7 +13,7 @@ import type {
 } from "../domain";
 import { translateText as uiText } from "../i18n";
 import type { LearningStore } from "../ledger/learningStore";
-import type { SmsAccountLink } from "../mobile/smsLinks";
+import type { SmsAccountLink, SmsLinkAction } from "../mobile/smsLinks";
 import type { SpendingItem } from "../OverviewPage";
 import type { QuickAddDraft } from "../quickAdd";
 import { MobileAccounts } from "./MobileAccounts";
@@ -81,6 +81,8 @@ export function MobileAppShell({
   onAddBudget,
   onEditBudget,
   onOpenSmsAutoCapture,
+  onSmsLinkAction,
+  onSmsLinksChange,
   onOpenUnparsedSms,
   unparsedSmsCount = 0,
   onOpenConfirmAmounts,
@@ -146,6 +148,8 @@ export function MobileAppShell({
   onAddBudget: (categoryId?: string) => void;
   onEditBudget: (budget: Budget) => void;
   onOpenSmsAutoCapture: (accountId?: string) => void;
+  onSmsLinkAction: (action: SmsLinkAction) => void;
+  onSmsLinksChange: (links: SmsAccountLink[]) => Promise<void>;
   onOpenUnparsedSms?: () => void;
   unparsedSmsCount?: number;
   onOpenConfirmAmounts?: (txId?: string) => void;
@@ -302,7 +306,9 @@ export function MobileAppShell({
           onImportAlert={onImportCapturedAlert}
           onDismissAlert={onDismissCapturedAlert}
           onAddAlert={onAddCapturedAlert}
-          onOpenFullSmsSetup={onOpenSmsAutoCapture}
+          demo={demo}
+          onLinkAction={onSmsLinkAction}
+          onLinksChange={onSmsLinksChange}
         />
       )}
 

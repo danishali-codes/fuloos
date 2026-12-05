@@ -89,7 +89,7 @@ import {
   type UnparsedSmsItem,
 } from "./mobile/platformBridge";
 import { computeSmsHash } from "./mobile/smsPipeline";
-import { extractCardLast4, matchSmsToLink, type SmsAccountLink } from "./mobile/smsLinks";
+import { extractCardLast4, matchSmsToLink, type SmsAccountLink, type SmsLinkAction } from "./mobile/smsLinks";
 import { useNativeMobile } from "./mobile/useNativeMobile";
 import { LearnedTemplatesSection } from "./LearnedTemplatesSection";
 import type { TeachSmsTarget } from "./TeachSmsModal";
@@ -223,6 +223,7 @@ function App() {
     null,
   );
   const [fxRevision, setFxRevision] = useState(0);
+  const [smsLinkAction, setSmsLinkAction] = useState<SmsLinkAction>();
   const [smsAutoCaptureOpen, setSmsAutoCaptureOpen] = useState(false);
   const [smsAutoCaptureAccountId, setSmsAutoCaptureAccountId] = useState<
     string | undefined
@@ -2166,12 +2167,12 @@ function App() {
       : undefined;
 
   async function handleSmsLinksChange(next: SmsAccountLink[]) {
+    if (smsOwnerKey) await platformBridge.saveLinks(next, smsOwnerKey);
     setSmsLinks(next);
-    if (!smsOwnerKey) return;
-    await platformBridge.saveLinks(next, smsOwnerKey);
   }
 
-  function openSmsAutoCapture(accountId?: string) {
+  function openSmsAutoCapture(accountId?: string, action?: SmsLinkAction) {
+    setSmsLinkAction(action);
     setSmsAutoCaptureAccountId(accountId);
     setSmsAutoCaptureOpen(true);
   }
@@ -2510,6 +2511,7 @@ function App() {
         setCaptureAlertsOpen={setCaptureAlertsOpen}
         smsAutoCaptureOpen={smsAutoCaptureOpen}
         smsAutoCaptureAccountId={smsAutoCaptureAccountId}
+        smsLinkAction={smsLinkAction}
         setSmsAutoCaptureOpen={(v) => {
           setSmsAutoCaptureOpen(v);
           if (!v) setSmsAutoCaptureAccountId(undefined);
@@ -2669,6 +2671,8 @@ function App() {
           }
           onEditBudget={(item) => setBudgetModal({ item })}
           onOpenSmsAutoCapture={(accountId) => openSmsAutoCapture(accountId)}
+          onSmsLinkAction={(action) => openSmsAutoCapture(undefined, action)}
+          onSmsLinksChange={handleSmsLinksChange}
           unparsedSmsCount={unparsedSmsItems.length}
           onOpenUnparsedSms={() => {
             void refreshUnparsedSms();
