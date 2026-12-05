@@ -4,7 +4,7 @@ import { buildLearnedTemplateFromSpans } from "../src/sms/learned";
 import { computeSmsHash } from "../src/mobile/smsPipeline";
 
 for (const width of [320, 390]) {
-  test(`review 120 skipped DIB messages and rescan at ${width}px`, async ({
+  test(`review 120 DIB messages and rescan at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 740 });
@@ -60,25 +60,25 @@ for (const width of [320, 390]) {
     await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("button", { name: /SMS Auto-Capture/ }).click();
     await page.getByRole("button", { name: "Backfill", exact: true }).click();
-    const select = page.getByRole("button", { name: /Select 115 ready/ });
+    const select = page.getByRole("button", { name: /Send 115 to Triage Inbox/ });
     await expect(select).toBeVisible();
-    await expect(page.getByText(/2 duplicate/).first()).toBeVisible();
+    await expect(page.getByText("Duplicates", { exact: true }).first()).toBeVisible();
     await expect(
       page.getByText(/1 needs amount or format review/).first(),
     ).toBeVisible();
     await expect(
-      page.getByText(/1 non-transaction alert/).first(),
+      page.getByText("4 duplicates and other excluded messages", { exact: true }),
     ).toBeVisible();
     const box = await select.boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(width);
-    await select.click();
     await page.getByRole("button", { name: "Import now", exact: true }).click();
     await expect(
       page.getByText(/Imported 115 transactions.*5 messages excluded/),
     ).toBeVisible();
     await page.getByRole("button", { name: "Backfill", exact: true }).click();
-    await expect(page.getByText(/117 duplicate/).first()).toBeVisible();
+    await page.getByText(/duplicates and other excluded messages/).click();
+    await expect(page.getByText("117 duplicates", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Select .* ready/ }),
     ).toHaveCount(0);
@@ -163,12 +163,12 @@ test("teach a skipped group at 320px and retry a local dismissal after staging",
   await page.getByRole("button", {name:"More", exact:true}).click();
   await page.getByRole("button", {name:/SMS Auto-Capture/}).click();
   await page.getByRole("button", {name:"Backfill", exact:true}).click();
-  await page.getByRole("button", {name:/Select 1 ready/}).click();
+  await expect(page.getByRole("button", {name:/Send 1 to Triage Inbox/})).toBeEnabled();
   const teach = page.getByRole("button", {name:"Teach Qadr",exact:true});
   await teach.click();
   const dialog = page.getByRole("dialog", {name:"Teach this message format"});
   await dialog.getByRole("button", {name:"Cancel",exact:true}).click();
-  await expect(page.getByRole("button",{name:/Clear selection.*1 selected/})).toBeVisible();
+  await expect(page.getByRole("button", {name:/Send 1 to Triage Inbox/})).toBeEnabled();
   await teach.click();
   const button = (name: string | RegExp) => dialog.getByRole("button",{name,exact:typeof name === "string"});
   await button(/^Amount/).click();
