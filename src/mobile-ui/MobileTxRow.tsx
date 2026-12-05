@@ -1,3 +1,4 @@
+import { useSheetFocus } from "./useSheetFocus";
 import { ArrowLeftRight, Pencil, Tag, Trash2, X } from "lucide-react";
 import {
   formatCurrency,
@@ -160,6 +161,7 @@ export function MobileTxDetailSheet({
   onConfirmAmount?: (tx: Transaction) => void;
   onDelete: (tx: Transaction) => void;
 }) {
+  const sheetRef = useSheetFocus(onClose);
   const badgeBg =
     tx.type === "transfer"
       ? "var(--m-trf-soft)"
@@ -182,6 +184,7 @@ export function MobileTxDetailSheet({
     <div className="m-sheet-backdrop" role="presentation" onClick={onClose}>
       <div
         className="m-sheet"
+        ref={sheetRef}
         role="dialog"
         aria-modal="true"
         aria-label={uiText("Transaction details")}

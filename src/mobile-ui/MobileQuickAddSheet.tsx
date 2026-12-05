@@ -1,3 +1,4 @@
+import { useSheetFocus } from "./useSheetFocus";
 import { useEffect, useState } from "react";
 import { Delete, SlidersHorizontal, WifiOff, X } from "lucide-react";
 import {
@@ -76,6 +77,7 @@ export function MobileQuickAddSheet({
   onAddAccount: () => void;
   onOpenFullEditor: (tx?: Transaction) => void;
 }) {
+  const sheetRef = useSheetFocus(onClose);
   const [type, setType] = useState<Kind>(
     editingTx?.type ?? initialDraft?.type ?? "expense",
   );
@@ -322,11 +324,13 @@ export function MobileQuickAddSheet({
       <div className="m-sheet-backdrop" role="presentation" onClick={onClose}>
         <div
           className="m-sheet"
+          aria-label={uiText("Create an account first")}
+          ref={sheetRef}
           role="dialog"
           aria-modal="true"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="m-sheet-handle" aria-hidden />
+          <button type="button" className="m-icon-circle" aria-label={uiText("Close")} onClick={onClose}><X size={18} /></button>
           <div style={{ fontSize: 17, fontWeight: 800 }}>
             {uiText("Create an account first")}
           </div>
@@ -353,11 +357,12 @@ export function MobileQuickAddSheet({
   return (
     <div
       className="m-qa-sheet"
+      ref={sheetRef}
       role="dialog"
       aria-modal="true"
       aria-label={editingTx ? uiText("Edit transaction") : uiText("Add transaction")}
     >
-      {/* Top Bar */}
+      <h2 className="m-qa-title">{editingTx ? uiText("Edit transaction") : uiText("Add transaction")}</h2>
       <div className="m-qa-top">
         <button
           type="button"
@@ -459,6 +464,7 @@ export function MobileQuickAddSheet({
           </div>
         )}
         <div className="m-qa-meta-row">
+          <label>{type === "transfer" ? uiText("Note") : uiText("Payee")}
           <input
             type="text"
             className="m-qa-payee-input"
@@ -470,6 +476,8 @@ export function MobileQuickAddSheet({
             value={payee}
             onChange={(e) => setPayee(e.target.value)}
           />
+          </label>
+          <label>{uiText("Date")}
           <input
             type="date"
             className="m-qa-date-input m-num"
@@ -477,6 +485,7 @@ export function MobileQuickAddSheet({
             value={date}
             onChange={(e) => setDate(e.target.value)}
           />
+          </label>
         </div>
       </div>
 
@@ -503,6 +512,7 @@ export function MobileQuickAddSheet({
                         }
                       : undefined
                   }
+                  aria-pressed={selected}
                   onClick={() => handleSelectAccount(acc.id)}
                 >
                   <span
@@ -538,6 +548,7 @@ export function MobileQuickAddSheet({
                             }
                           : undefined
                       }
+                      aria-pressed={selected}
                       onClick={() => setToAccountId(acc.id)}
                     >
                       <span
@@ -586,6 +597,7 @@ export function MobileQuickAddSheet({
                           }
                         : undefined
                     }
+                    aria-pressed={selected}
                     onClick={() => setCategoryId(cat.id)}
                   >
                     {cat.emoji ? (

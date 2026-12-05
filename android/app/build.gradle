@@ -3,7 +3,7 @@ apply plugin: 'org.jetbrains.kotlin.android'
 
 def envVersionCode = System.getenv("FULOOS_VERSION_CODE") ?: (project.findProperty("versionCode") ?: "1")
 def resolvedVersionCode = envVersionCode.toString().isInteger() ? Math.max(1, envVersionCode.toString().toInteger()) : 1
-def resolvedVersionName = (System.getenv("FULOOS_VERSION_NAME") ?: (project.findProperty("versionName") ?: "1.0.0")).toString()
+def resolvedVersionName = (System.getenv("FULOOS_VERSION_NAME") ?: (project.findProperty("versionName") ?: "1.1.0")).toString()
 
 def keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 def keystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")

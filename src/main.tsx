@@ -277,6 +277,7 @@ function App() {
       return null;
     },
   );
+  const mobileHistory = useRef<string[]>([]);
   const apkMobile = useMemo(() => isMobileApkMode(), []);
   const [mobileSelectedTx, setMobileSelectedTx] = useState<Transaction | null>(
     null,
@@ -633,6 +634,7 @@ function App() {
   function startDemo() {
     setDemo(true);
     setLedger(demoLedger());
+    mobileHistory.current = [];
     setPage("Overview");
     setError("");
   }
@@ -2168,7 +2170,23 @@ function App() {
     setSmsAutoCaptureOpen(true);
   }
 
+  function backOnMobile() {
+    const previous = mobileHistory.current.pop();
+    if (previous) {
+      setPage(previous);
+      return true;
+    }
+    if (page === "Overview") return false;
+    setPage("Overview");
+    return true;
+  }
+
   const navigatePage = (name: string) => {
+    if (apkMobile && page !== name) {
+      const visited = mobileHistory.current.indexOf(name);
+      if (visited === -1) mobileHistory.current.push(page);
+      else mobileHistory.current.splice(visited);
+    }
     setPage(name);
     setSearch("");
     setAccountFilter("");
@@ -2241,6 +2259,7 @@ function App() {
       else if (deleteOpen) setDeleteOpen(false);
     },
     onNavigate: navigatePage,
+    onBack: backOnMobile,
     onOpenCaptureAlerts: () => {
       if (apkMobile) navigatePage("SmsReview");
       else setCaptureAlertsOpen(true);
@@ -2602,6 +2621,7 @@ function App() {
           selectedTx={mobileSelectedTx}
           onSelectTx={setMobileSelectedTx}
           onNavigate={navigatePage}
+          onBack={backOnMobile}
           onToggleHidden={() => setHidden((v) => !v)}
           onChangeMonth={(next) => {
             setView("month");

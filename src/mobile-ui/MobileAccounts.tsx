@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import {
-  ArrowLeft,
   MessageSquareText,
   Pencil,
   Plus,
@@ -43,7 +42,6 @@ export function MobileAccounts({
   net,
   hidden,
   smsLinks,
-  onBack,
   onAddAccount,
   onEditAccount,
   onDeleteAccount,
@@ -55,7 +53,6 @@ export function MobileAccounts({
   net: number;
   hidden: boolean;
   smsLinks: SmsAccountLink[];
-  onBack: () => void;
   onAddAccount: () => void;
   onEditAccount: (acc: Account) => void;
   onDeleteAccount: (acc: Account) => void;
@@ -100,16 +97,7 @@ export function MobileAccounts({
     <div className="m-page">
       <div className="m-page-head">
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <button
-            type="button"
-            className="m-icon-circle"
-            aria-label={uiText("Back")}
-            onClick={onBack}
-          >
-            <ArrowLeft size={16} className="rtl-flip" />
-          </button>
           <div>
-            <h1 className="m-page-title">{uiText("Accounts")}</h1>
             <div className="m-page-sub m-num">
               {uiText("Net")} {fmt(net, repCurr)}
             </div>

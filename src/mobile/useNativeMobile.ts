@@ -31,10 +31,10 @@ export function useNativeMobile({
   ledger,
   links,
   learningStore,
-  page,
   hasOpenModal,
   onCloseTopModal,
   onNavigate,
+  onBack,
   onOpenCaptureAlerts,
   onOpenSmsAutoCapture,
   onReloadLedger,
@@ -52,6 +52,7 @@ export function useNativeMobile({
   hasOpenModal: boolean;
   onCloseTopModal: () => void;
   onNavigate: (page: string) => void;
+  onBack: () => boolean;
   onOpenCaptureAlerts: () => void;
   onOpenSmsAutoCapture: () => void;
   onReloadLedger: () => void;
@@ -174,28 +175,12 @@ export function useNativeMobile({
   useEffect(() => {
     if (!platformBridge.isNativePlatform()) return;
     let handle: { remove: () => Promise<void> } | null = null;
-    const secondaryPages = new Set([
-      "Budgets",
-      "Recurring",
-      "Goals",
-      "Net Worth",
-      "Reports",
-      "Categories",
-      "Profile",
-    ]);
     void CapApp.addListener("backButton", () => {
       if (hasOpenModal) {
         onCloseTopModal();
         return;
       }
-      if (secondaryPages.has(page)) {
-        onNavigate("More");
-        return;
-      }
-      if (page !== "Overview") {
-        onNavigate("Overview");
-        return;
-      }
+      if (onBack()) return;
       void CapApp.minimizeApp().catch(() => {});
     }).then((h) => {
       handle = h;
@@ -203,7 +188,7 @@ export function useNativeMobile({
     return () => {
       void handle?.remove();
     };
-  }, [hasOpenModal, page, onCloseTopModal, onNavigate]);
+  }, [hasOpenModal, onCloseTopModal, onBack]);
 
   // 5. Notification deep links, live smsProcessed refresh, and resume catch-up sync
   useEffect(() => {
