@@ -96,7 +96,6 @@ export function MobileMore({
   return (
     <div className="m-page">
       <div className="m-page-head">
-        <h1 className="m-page-title">{uiText("More")}</h1>
         <span
           className="m-mini-tag"
           style={

@@ -208,10 +208,7 @@ export function MobileHome({
             alt={profileDisplay.displayName}
             className="m-avatar"
           />
-          <div style={{ minWidth: 0 }}>
-            <div className="m-welcome-sub">{uiText("Welcome back")}</div>
-            <div className="m-welcome-name">{profileDisplay.firstName}</div>
-          </div>
+
         </button>
 
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -530,6 +527,46 @@ export function MobileHome({
         </button>
       )}
 
+      {/* Recent Activity */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="m-section-head">
+          <span className="m-section-title">{uiText("Recent Activity")}</span>
+          <button type="button" className="m-link-btn" onClick={onOpenActivity}>
+            {uiText("See all")}
+          </button>
+        </div>
+
+        {recentTx.length === 0 ? (
+          <div className="m-empty">
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--m-text)" }}>
+              {uiText("No activity this month yet")}
+            </div>
+            <div style={{ fontSize: 12 }}>
+              {uiText("Tap the + button to log an expense or income.")}
+            </div>
+          </div>
+        ) : (
+          <div className="m-list-card">
+            {recentTx.map((tx) => (
+              <MobileTxCard
+                key={tx.id}
+                tx={tx}
+                category={
+                  tx.category_id ? categoriesById.get(tx.category_id) : undefined
+                }
+                account={accountsById.get(tx.account_id)}
+                toAccount={
+                  tx.to_account_id
+                    ? accountsById.get(tx.to_account_id)
+                    : undefined
+                }
+                hidden={hidden}
+                onSelect={onSelectTransaction}
+              />
+            ))}
+          </div>
+        )}
+      </div>
       {/* Top Categories Segmented Bar */}
       {totalSpending > 0 && (
         <button
@@ -638,46 +675,7 @@ export function MobileHome({
         </div>
       )}
 
-      {/* Recent Activity */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <div className="m-section-head">
-          <span className="m-section-title">{uiText("Recent Activity")}</span>
-          <button type="button" className="m-link-btn" onClick={onOpenActivity}>
-            {uiText("See all")}
-          </button>
-        </div>
 
-        {recentTx.length === 0 ? (
-          <div className="m-empty">
-            <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--m-text)" }}>
-              {uiText("No activity this month yet")}
-            </div>
-            <div style={{ fontSize: 12 }}>
-              {uiText("Tap the + button to log an expense or income.")}
-            </div>
-          </div>
-        ) : (
-          <div className="m-list-card">
-            {recentTx.map((tx) => (
-              <MobileTxCard
-                key={tx.id}
-                tx={tx}
-                category={
-                  tx.category_id ? categoriesById.get(tx.category_id) : undefined
-                }
-                account={accountsById.get(tx.account_id)}
-                toAccount={
-                  tx.to_account_id
-                    ? accountsById.get(tx.to_account_id)
-                    : undefined
-                }
-                hidden={hidden}
-                onSelect={onSelectTransaction}
-              />
-            ))}
-          </div>
-        )}
-      </div>
     </div>
   );
 }

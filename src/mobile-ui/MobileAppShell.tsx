@@ -17,7 +17,7 @@ import type { SmsAccountLink } from "../mobile/smsLinks";
 import type { SpendingItem } from "../OverviewPage";
 import type { QuickAddDraft } from "../quickAdd";
 import { MobileAccounts } from "./MobileAccounts";
-import { MobileBottomNav, type MobileTabId } from "./MobileBottomNav";
+import { MobileBottomNav, mobileTabs, type MobileTabId } from "./MobileBottomNav";
 import { MobileHome } from "./MobileHome";
 import { MobileInsights } from "./MobileInsights";
 import { MobileMore } from "./MobileMore";
@@ -193,6 +193,17 @@ export function MobileAppShell({
 
   return (
     <div className="m-app">
+      {!isSmsReview && (
+        <header className="m-companion-header">
+          {(!isSubpage || page === "Accounts") && (
+            <h1 className="m-page-title">{uiText(mobileTabs.find(tab => tab.id === activeTab)!.label)}</h1>
+          )}
+          <button type="button" className="m-add-action" disabled={busy}
+            aria-label={uiText("Add transaction")} onClick={() => onOpenQuickAdd({})}>
+            <Plus size={18} aria-hidden /> {uiText("Add")}
+          </button>
+        </header>
+      )}
       <div
         key={page}
         className={isSubpage ? "m-subpage-stage" : "m-view-stage"}
@@ -272,7 +283,6 @@ export function MobileAppShell({
           net={net}
           hidden={hidden}
           smsLinks={smsLinks}
-          onBack={() => onNavigate("Overview")}
           onAddAccount={onAddAccount}
           onEditAccount={onEditAccount}
           onDeleteAccount={onDeleteAccount}
@@ -372,9 +382,7 @@ export function MobileAppShell({
         <MobileBottomNav
           activeTab={activeTab}
           pendingAlertCount={pendingAlerts.length + unparsedSmsCount}
-          disabled={busy}
           onSelectTab={(tab) => onNavigate(tab)}
-          onQuickAdd={() => onOpenQuickAdd({})}
         />
       )}
 

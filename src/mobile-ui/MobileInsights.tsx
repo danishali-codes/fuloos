@@ -100,7 +100,6 @@ export function MobileInsights({
     <div className="m-page">
       {/* Header + Graphs / Budgets Segmented Switch */}
       <div className="m-page-head">
-        <h1 className="m-page-title">{uiText("Insights")}</h1>
         <div className="m-seg-pill" role="tablist">
           <button
             type="button"
