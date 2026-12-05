@@ -1,7 +1,7 @@
-name: Verify signed Qadr v1.0.0 APK
+name: Verify signed Qadr v1.1.0 update
 on:
   push:
-    branches: [verify/qadr-signed-v1-47466297790]
+    branches: [verify/qadr-signed-v11-47490851752]
 permissions:
   actions: read
   contents: read
@@ -10,32 +10,38 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Fetch the exact signed candidate
+      - name: Verify bytes of both signed v1.1.0 builds
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -eu
-          gh api repos/danishali-codes/fuloos/actions/artifacts/15908953018/zip > "$RUNNER_TEMP/candidate.zip"
-          unzip -p "$RUNNER_TEMP/candidate.zip" '*qadr-android-direct-v1.0.0.apk' > "$RUNNER_TEMP/qadr.apk"
-          echo "5fa1e4fad7a61abb41ad84cefe6b963dc3f2ee3a073c8a87689440917f0d8cd9  $RUNNER_TEMP/qadr.apk" | sha256sum -c -
+          set -euo pipefail
+          gh api repos/danishali-codes/fuloos/actions/artifacts/15912376706/zip > "$RUNNER_TEMP/old.zip"
+          gh api repos/danishali-codes/fuloos/actions/artifacts/15920690756/zip > "$RUNNER_TEMP/new.zip"
+          unzip -p "$RUNNER_TEMP/old.zip" '*qadr-android-direct-v1.1.0.apk' > "$RUNNER_TEMP/old.apk"
+          unzip -p "$RUNNER_TEMP/new.zip" '*qadr-android-direct-v1.1.0.apk' > "$RUNNER_TEMP/new.apk"
+          printf '%s  %s\n' 'b05183e32d1367f7def9767f5981ec6ac8d79dc67b4573dd84e50e5a13f945a9' "$RUNNER_TEMP/old.apk" 'ef31fe138755f18f7707bbcb73c6a8c3a07ceb307c4075fa62edfbc51f03a277' "$RUNNER_TEMP/new.apk" | sha256sum -c -
       - name: Enable runner emulator acceleration
         run: sudo chmod 666 /dev/kvm
-      - name: Install, launch, reinstall and launch the signed APK
+      - name: Upgrade the prior signed install without uninstalling
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
           arch: x86_64
           disable-animations: true
           script: |
-            adb install "$RUNNER_TEMP/qadr.apk"
-            adb shell dumpsys package dev.danishali.qadr | grep -F 'versionCode=76 '
             adb shell svc wifi disable
             adb shell svc data disable
+            adb install "$RUNNER_TEMP/old.apk"
+            adb shell dumpsys package dev.danishali.qadr | grep -F 'versionCode=80 '
+            adb shell dumpsys package dev.danishali.qadr | grep -m1 firstInstallTime > "$RUNNER_TEMP/before"
             adb shell am start -W -n dev.danishali.qadr/dev.danishali.fuloos.MainActivity | grep -F 'Status: ok'
             sleep 5
             adb shell pidof dev.danishali.qadr
             adb shell am force-stop dev.danishali.qadr
-            adb install -r "$RUNNER_TEMP/qadr.apk"
+            adb install -r "$RUNNER_TEMP/new.apk"
+            adb shell dumpsys package dev.danishali.qadr | grep -F 'versionCode=86 '
+            adb shell dumpsys package dev.danishali.qadr | grep -m1 firstInstallTime > "$RUNNER_TEMP/after"
+            diff "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
             adb shell am start -W -n dev.danishali.qadr/dev.danishali.fuloos.MainActivity | grep -F 'Status: ok'
             sleep 5
             adb shell pidof dev.danishali.qadr
