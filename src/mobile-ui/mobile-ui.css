@@ -2,19 +2,19 @@
    Scoped cleanly under .m-app, .m-auth, .m-dock-wrap, .m-sheet, and .m-apk-root so web browsers stay untouched. */
 
 :root {
-  --m-bg: #f4f6f5;
+  --m-bg: #FBF7F1;
   --m-surface: #ffffff;
-  --m-surface-2: #edf1ef;
+  --m-surface-2: #EADBED;
   --m-glass: rgba(255, 255, 255, 0.9);
   --m-border: rgba(15, 30, 22, 0.08);
   --m-border-strong: rgba(15, 30, 22, 0.14);
-  --m-text: #101b16;
-  --m-text-2: #4e6157;
+  --m-text: #251C28;
+  --m-text-2: #55455A;
   --m-muted: #76887e;
-  --m-accent: #147a56;
-  --m-accent-2: #0f6245;
-  --m-accent-soft: rgba(20, 122, 86, 0.11);
-  --m-accent-on: #ffffff;
+  --m-accent: #54245F;
+  --m-accent-2: #381442;
+  --m-accent-soft: rgba(84, 36, 95, 0.11);
+  --m-accent-on: #FDF8F0;
   --m-exp: #cf473c;
   --m-exp-soft: rgba(207, 71, 60, 0.11);
   --m-warn: #b87616;
@@ -26,19 +26,19 @@
 }
 
 :root[data-theme="dark"] {
-  --m-bg: #070908;
-  --m-surface: #111513;
-  --m-surface-2: #171d1a;
+  --m-bg: #17131A;
+  --m-surface: #211B24;
+  --m-surface-2: #3C2743;
   --m-glass: rgba(18, 23, 20, 0.88);
   --m-border: rgba(255, 255, 255, 0.08);
   --m-border-strong: rgba(255, 255, 255, 0.14);
-  --m-text: #f3f7f4;
-  --m-text-2: #9fb0a5;
+  --m-text: #F7EFF8;
+  --m-text-2: #C8B8CC;
   --m-muted: #697970;
-  --m-accent: #22c58b;
-  --m-accent-2: #10a372;
-  --m-accent-soft: rgba(34, 197, 139, 0.14);
-  --m-accent-on: #04150e;
+  --m-accent: #E3B4EF;
+  --m-accent-2: #E3B4EF;
+  --m-accent-soft: rgba(227, 180, 239, 0.14);
+  --m-accent-on: #2C1232;
   --m-exp: #f26c63;
   --m-exp-soft: rgba(242, 108, 99, 0.14);
   --m-warn: #f0b14b;
@@ -275,7 +275,7 @@ body.is-apk-mode dialog.modal .modal-actions {
   justify-content: center;
   background: var(--m-accent-soft);
   color: var(--m-accent);
-  border: 1px solid rgba(34, 197, 139, 0.25);
+  border: 1px solid rgba(227, 180, 239, 0.25);
   margin-bottom: 8px;
 }
 

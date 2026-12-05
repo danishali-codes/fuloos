@@ -1058,7 +1058,7 @@ const SKIP_BUCKET_META: Record<
   unparsed: {
     label: "Unrecognised format",
     pluralLabel: "Unrecognised formats",
-    description: "Messages Fuloos couldn't read automatically yet.",
+    description: "Messages Qadr couldn't read automatically yet.",
   },
   unlinked_sender: {
     label: "Unlinked sender",

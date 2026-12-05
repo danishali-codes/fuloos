@@ -184,7 +184,7 @@ export class PocketBaseBackend implements FuloosBackend {
             ? "Recurring features aren't installed on the server yet. Apply the recurring PocketBase migrations to enable them."
             : path === "/api/fuloos/sign-out-everywhere"
               ? "Sign out everywhere requires the PocketBase security hook (pocketbase/pb_hooks/fuloos_security.pb.js) on the server."
-              : "Fuloos backend is not configured yet. Install the PocketBase migration before using live accounts.",
+              : "Qadr backend is not configured yet. Install the PocketBase migration before using live accounts.",
           404,
         );
       if (

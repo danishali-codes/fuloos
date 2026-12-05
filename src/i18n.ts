@@ -21,7 +21,7 @@ export function dir(locale: Locale): Direction {
 
 const en = {
   // Brand & Workspace
-  "brand.name": "fuloos",
+  "brand.name": "Qadr",
   "workspace.label": "YOUR WORKSPACE",
   "workspace.personal": "Personal workspace",
   "workspace.demo": "Demo workspace",
@@ -158,7 +158,7 @@ const en = {
   "budgets.title": "Budgets",
   "goals.title": "Goals",
   "netWorth.title": "Net Worth",
-  "reports.title": "Fuloos Financial Report",
+  "reports.title": "Qadr Financial Report",
   "reports.netCashFlow": "Net cash flow",
 
   // Quick Add
@@ -207,7 +207,7 @@ const en = {
   "auth.feature2": "Categories that feel like you",
   "auth.feature3": "Made for life in the UAE",
   "auth.storyFooter": "YOUR MONEY, IN VIEW.",
-  "auth.welcome": "Welcome to Fuloos",
+  "auth.welcome": "Welcome to Qadr Budget Tracker",
   "auth.signInTitle": "Good to have you here.",
   "auth.signUpTitle": "Make yourself at home.",
   "auth.signInSubtitle": "Sign in to pick up where you left off.",
@@ -273,7 +273,7 @@ export type TranslationKey = keyof typeof en;
 
 const ar: Record<TranslationKey, string> = {
   // Brand & Workspace
-  "brand.name": "فلوس",
+  "brand.name": "قدر",
   "workspace.label": "مساحة العمل",
   "workspace.personal": "مساحة عمل شخصية",
   "workspace.demo": "مساحة العرض التجريبي",
@@ -403,7 +403,7 @@ const ar: Record<TranslationKey, string> = {
   "budgets.title": "الميزانيات",
   "goals.title": "الأهداف",
   "netWorth.title": "صافي الثروة",
-  "reports.title": "التقرير المالي من فلوس",
+  "reports.title": "التقرير المالي من قدر",
   "reports.netCashFlow": "صافي التدفق النقدي",
 
   // Quick Add
@@ -452,7 +452,7 @@ const ar: Record<TranslationKey, string> = {
   "auth.feature2": "فئات مصممة لتناسب أسلوبك",
   "auth.feature3": "مصمم للحياة في الإمارات",
   "auth.storyFooter": "أموالك في متناول نظرك.",
-  "auth.welcome": "مرحباً بك في فلوس",
+  "auth.welcome": "مرحباً بك في قدر",
   "auth.signInTitle": "يسعدنا وجودك هنا.",
   "auth.signUpTitle": "أهلاً بك في بيتك.",
   "auth.signInSubtitle": "سجّل الدخول للمتابعة من حيث توقفت.",

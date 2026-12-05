@@ -522,7 +522,7 @@ export function SmsImport({
           <p className="muted small">
             {" "}
             {uiText(
-              "When on, Fuloos keeps the cleaned merchant name, amount, payee and category you choose for each imported expense",
+              "When on, Qadr keeps the cleaned merchant name, amount, payee and category you choose for each imported expense",
             )}{" "}
             {learning.scope === "account"
               ? " in your account"

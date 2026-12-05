@@ -1,19 +1,19 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
 const config: CapacitorConfig = {
-  appId: "dev.danishali.fuloos",
-  appName: "Fuloos",
+  appId: "dev.danishali.qadr",
+  appName: "Qadr Budget Tracker",
   webDir: "dist",
   server: {
     androidScheme: "https",
     iosScheme: "https",
   },
   android: {
-    backgroundColor: "#f4f6f5",
+    backgroundColor: "#FBF7F1",
     allowMixedContent: false,
   },
   ios: {
-    backgroundColor: "#f4f6f5",
+    backgroundColor: "#FBF7F1",
     contentInset: "automatic",
     scheme: "Fuloos",
   },
@@ -21,7 +21,7 @@ const config: CapacitorConfig = {
     StatusBar: {
       overlaysWebView: false,
       style: "LIGHT",
-      backgroundColor: "#f4f6f5",
+      backgroundColor: "#FBF7F1",
     },
   },
 };

@@ -256,7 +256,7 @@ export function TeachSmsModal({
       <div className="modal-head">
         <div>
           <span className="eyebrow">
-            {uiText("TEACH FULOOS")} · {target.sender}
+            {uiText("TEACH QADR")} · {target.sender}
           </span>
           <h2 id="teach-sms-title">{uiText("Teach this message format")}</h2>
         </div>

@@ -194,11 +194,13 @@ jobs:
           lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
           package, = (line for line in lines if line.startswith("package:"))
           fields = dict(item.split("=", 1) for item in shlex.split(package)[1:] if "=" in item)
-          for field, expected in (("name", "dev.danishali.fuloos"), ("versionCode", os.environ["EXPECTED_CODE"]), ("versionName", os.environ["EXPECTED_NAME"])):
+          for field, expected in (("name", "dev.danishali.qadr"), ("versionCode", os.environ["EXPECTED_CODE"]), ("versionName", os.environ["EXPECTED_NAME"])):
               actual = fields.get(field)
               print(f"APK {field}={actual!r} expected={expected!r}", flush=True)
               if actual != expected:
                   sys.exit(f"Unexpected {field}")
+          if "application-label:'Qadr Budget Tracker'" not in lines:
+              sys.exit("Unexpected launcher label")
           if os.environ["SIGNING_MODE"] == "release" and any(line.startswith("application-debuggable") for line in lines):
               sys.exit("Release APK is debuggable")
           PYTHON
@@ -214,7 +216,7 @@ jobs:
           fi
           echo "cert=$CERT" >> "$GITHUB_OUTPUT"
 
-          ASSET_NAME="fuloos-android-direct${SUFFIX}-${RELEASE_TAG}.apk"
+          ASSET_NAME="qadr-android-direct${SUFFIX}-${RELEASE_TAG}.apk"
           SHA_NAME="${ASSET_NAME}.sha256"
 
           cp "$SRC_APK" "release-dist/${ASSET_NAME}"
@@ -229,6 +231,13 @@ jobs:
         env:
           CANDIDATE_CODE: ${{ steps.meta.outputs.version_code }}
         run: |
+          # Disposable legacy-ID fixture tests Android storage isolation and callback routing.
+          cp app/build.gradle "$RUNNER_TEMP/qadr-app.gradle"
+          trap 'cp "$RUNNER_TEMP/qadr-app.gradle" app/build.gradle' EXIT
+          sed -i 's/applicationId "dev.danishali.qadr"/applicationId "dev.danishali.fuloos"/' app/build.gradle
+          ./gradlew --no-daemon assembleDirectDebug
+          cp app/build/outputs/apk/direct/debug/app-direct-debug.apk "$RUNNER_TEMP/legacy-id-fixture.apk"
+          cp "$RUNNER_TEMP/qadr-app.gradle" app/build.gradle
           FULOOS_VERSION_CODE=$((CANDIDATE_CODE - 1)) FULOOS_VERSION_NAME=upgrade-fixture ./gradlew --no-daemon assembleDirectDebug
 
       - name: Enable emulator acceleration
@@ -238,18 +247,28 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Verify update preserves a disposable app-private record
+      - name: Verify side-by-side installs, callback handlers and Qadr update
         if: steps.signing.outputs.mode == 'debug'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           arch: x86_64
           script: |
-            adb install android/app/build/outputs/apk/direct/debug/app-direct-debug.apk
+            adb install "$RUNNER_TEMP/legacy-id-fixture.apk"
             adb shell run-as dev.danishali.fuloos mkdir -p files
-            adb shell 'run-as dev.danishali.fuloos sh -c "echo local-upgrade-record > files/update-test"'
+            adb shell 'run-as dev.danishali.fuloos sh -c "echo legacy-only > files/legacy-record"'
+            adb install android/app/build/outputs/apk/direct/debug/app-direct-debug.apk
+            adb shell run-as dev.danishali.qadr mkdir -p files
+            adb shell 'run-as dev.danishali.qadr sh -c "echo local-upgrade-record > files/update-test"'
             adb install -r release-dist/*.apk
-            test "$(adb shell run-as dev.danishali.fuloos cat files/update-test | tr -d '\r')" = local-upgrade-record
+            test "$(adb shell run-as dev.danishali.qadr cat files/update-test | tr -d '\r')" = local-upgrade-record
+            test "$(adb shell run-as dev.danishali.fuloos cat files/legacy-record | tr -d '\r')" = legacy-only
+            adb shell run-as dev.danishali.qadr test ! -e files/legacy-record
+            adb shell am start -W -n dev.danishali.qadr/dev.danishali.fuloos.MainActivity
+            adb shell cmd package query-activities --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d fuloos://auth-callback > "$RUNNER_TEMP/callback-handlers"
+            grep -F "dev.danishali.qadr/" "$RUNNER_TEMP/callback-handlers"
+            grep -F "dev.danishali.fuloos/" "$RUNNER_TEMP/callback-handlers"
+            adb shell cmd package resolve-activity --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d fuloos://auth-callback
 
       - name: Clean up temporary keystore
         if: always() && steps.signing.outputs.keystore_path != ''
@@ -260,7 +279,7 @@ jobs:
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: fuloos-android-${{ steps.signing.outputs.mode }}-apk
+          name: qadr-android-${{ steps.signing.outputs.mode }}-apk
           path: release-dist/*
           retention-days: 14
 
@@ -304,7 +323,7 @@ jobs:
       - name: Download signed candidate artifact
         uses: actions/download-artifact@v8
         with:
-          name: fuloos-android-release-apk
+          name: qadr-android-release-apk
           github-token: ${{ github.token }}
           run-id: ${{ inputs.candidate_run }}
           path: release-dist
@@ -316,12 +335,14 @@ jobs:
           TESTED_SHA: ${{ inputs.tested_sha256 }}
           EXPECTED_CERT: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
         run: |
-          ASSET_NAME="fuloos-android-direct-${RELEASE_TAG}.apk"
+          ASSET_NAME="qadr-android-direct-${RELEASE_TAG}.apk"
           APK_PATH="release-dist/$ASSET_NAME"
           SHA_PATH="$APK_PATH.sha256"
           printf '%s  %s\n' "$TESTED_SHA" "$APK_PATH" | sha256sum -c -
           (cd release-dist && sha256sum -c "$ASSET_NAME.sha256")
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$BUILD_TOOLS/aapt" dump badging "$APK_PATH" > "$RUNNER_TEMP/tested-apk-badging"
+          grep -F "package: name='dev.danishali.qadr' versionCode='$VERSION_CODE'" "$RUNNER_TEMP/tested-apk-badging"
           "$BUILD_TOOLS/apksigner" verify --print-certs --print-certs-pem "$APK_PATH" > "$RUNNER_TEMP/signer"
           [[ "$(grep -c '^-----BEGIN CERTIFICATE-----' "$RUNNER_TEMP/signer")" == 1 ]]
           CERT="$(openssl x509 -in "$RUNNER_TEMP/signer" -outform DER | sha256sum | cut -d' ' -f1)"
@@ -347,7 +368,7 @@ jobs:
             gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/existing-notes.md"
             gh release upload "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH"
           else
-            ARGS=(--target "$COMMIT_SHA" --title "Fuloos $RELEASE_TAG" --notes-file "$NOTES_FILE")
+            ARGS=(--target "$COMMIT_SHA" --title "Qadr Budget Tracker $RELEASE_TAG" --notes-file "$NOTES_FILE")
             if [[ "$RELEASE_TAG" == *-* ]]; then ARGS+=(--prerelease); fi
             gh release create "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH" "${ARGS[@]}"
           fi

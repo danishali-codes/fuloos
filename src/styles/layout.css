@@ -290,13 +290,13 @@ textarea {
   pointer-events: none;
 }
 .auth-story .brand-icon {
-  background: #dce6d0;
+  background: var(--surface-2);
 }
 .auth-story > div {
   padding: 50px 0;
 }
 .auth-story .eyebrow {
-  color: #799169;
+  color: var(--text-soft);
   font-size: 12px;
   margin-bottom: 25px;
 }
@@ -308,7 +308,7 @@ textarea {
 }
 .auth-story em {
   font-style: normal;
-  color: #839b68;
+  color: var(--brand);
 }
 .auth-story p {
   margin-top: 27px;

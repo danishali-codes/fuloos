@@ -377,7 +377,7 @@ class FuloosSmsPlugin : Plugin() {
             call.resolve(JSObject().put("authenticated", false))
             return
         }
-        val title = call.getString("title") ?: "Unlock Fuloos"
+        val title = call.getString("title") ?: "Unlock Qadr"
         val subtitle = call.getString("subtitle") ?: "Verify your identity to continue"
         val authenticators =
             BiometricManager.Authenticators.BIOMETRIC_WEAK or

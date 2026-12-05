@@ -1,16 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" fill="#154c3c"/>
-  <g transform="translate(64 64) scale(0.75)">
-    <path
-      d="M168 344c0-96 76-176 176-176 0 100-80 176-176 176Z"
-      fill="#f7f8f5"
-    />
-    <path
-      d="M168 344c44-44 96-96 144-144"
-      stroke="#154c3c"
-      stroke-width="24"
-      stroke-linecap="round"
-    />
-    <circle cx="352" cy="336" r="22" fill="#94bda5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Qadr open ledger">
+  <rect width="128" height="128" fill="#381442"/>
+  <g fill="none" stroke="#FDF8F0" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M59 96c-10-7-20-10-34-12V38c0-3 2-5 5-5 12 1 24 7 29 14z"/>
+    <path d="M69 96c10-7 20-10 34-12V38c0-3-2-5-5-5-12 1-24 7-29 14z"/>
   </g>
+  <circle cx="88" cy="54" r="5.5" fill="#F2B843"/>
 </svg>

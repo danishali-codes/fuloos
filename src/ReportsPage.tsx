@@ -114,7 +114,7 @@ export function ReportsPage({
   return (
     <>
       <div className="print-report-header">
-        <h1>{uiText("Fuloos Financial Report")}</h1>
+        <h1>{uiText("Qadr Financial Report")}</h1>
         <span>
           {rangeLabel} · {repCurr}
         </span>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowRight, Eye, EyeOff, Leaf, Moon, Sun } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Moon, Sun } from "lucide-react";
 import { BackendError, MfaRequiredError } from "../backend";
 import { AUTH_REDIRECT_ERROR_EVENT, backend } from "../client";
 import { errorMessage } from "../domain";
@@ -320,7 +320,7 @@ export function MobileAuth({
       <div className="m-auth-glow" aria-hidden />
 
       <div className="m-auth-topbar">
-        <span className="m-auth-badge">{t("brand.name").toLowerCase()}</span>
+        <span className="m-auth-badge">{t("brand.name")}</span>
         <div className="m-auth-utils">
           <button
             type="button"
@@ -346,10 +346,10 @@ export function MobileAuth({
       <div className="m-auth-center">
         <div className="m-auth-brand">
           <div className="m-auth-logo" aria-hidden>
-            <Leaf size={26} />
+            <img src="/icons/icon.svg" alt="" width={26} height={26} />
           </div>
           <div className="m-auth-wordmark">
-            {t("brand.name").toLowerCase()}
+            {t("brand.name")}
             <span>.</span>
           </div>
           <p className="m-auth-sub">

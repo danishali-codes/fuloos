@@ -146,13 +146,13 @@ export function resolveProfileDisplay(options: {
     if (demo) {
       displayName = demoLabel;
     } else if (sessionUser?.email) {
-      const localPart = sessionUser.email.split("@")[0] ?? "Fuloos";
+      const localPart = sessionUser.email.split("@")[0] ?? "Qadr";
       displayName = localPart
         .replace(/[._-]+/g, " ")
         .trim()
         .replace(/\b\w/g, (c) => c.toUpperCase());
     } else {
-      displayName = "Fuloos";
+      displayName = "Qadr";
     }
   }
 

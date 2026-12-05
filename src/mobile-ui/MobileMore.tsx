@@ -73,7 +73,7 @@ export function MobileMore({
   const { theme, toggleTheme } = useThemeMode();
   const repCurr = reportingCurrency(ledger);
 
-  const email = demo ? uiText("Demo workspace") : session?.user.email ?? "Fuloos";
+  const email = demo ? uiText("Demo workspace") : session?.user.email ?? "Qadr";
   const profileDisplay = resolveProfileDisplay({
     profile: userProfile,
     sessionUser: session?.user,

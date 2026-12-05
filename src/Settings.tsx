@@ -351,7 +351,7 @@ export function SettingsDialog({
           <div>
             <b>Couldn&apos;t read (on-device SMS)</b>
             <p className="muted small">
-              Messages from linked banks that Fuloos couldn&apos;t read yet. Stored
+              Messages from linked banks that Qadr couldn&apos;t read yet. Stored
               only on this device.
             </p>
           </div>

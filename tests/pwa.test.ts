@@ -204,7 +204,7 @@ test("manifest.webmanifest and sw.js uphold PWA and security invariants", async 
     share_target?: { action: string; method: string };
   };
 
-  assert.equal(manifest.short_name, "Fuloos");
+  assert.equal(manifest.short_name, "Qadr");
   assert.equal(manifest.display, "standalone");
   assert.ok(manifest.icons.some((i) => i.sizes === "192x192"));
   assert.ok(manifest.icons.some((i) => i.sizes === "512x512"));

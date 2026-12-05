@@ -318,7 +318,7 @@ export function QuickAddModal({
         <div className="quick-add-empty">
           <p className="muted">
             {uiText(
-              "Create an account first so Fuloos knows where this transaction belongs.",
+              "Create an account first so Qadr knows where this transaction belongs.",
             )}
           </p>
           <div className="modal-actions">
@@ -635,7 +635,7 @@ export function PwaBanners({
         <div className="pwa-banner pwa-banner-update" role="status">
           <span>
             <RefreshCw size={15} />{" "}
-            {uiText("A new version of Fuloos is ready.")}{" "}
+            {uiText("A new version of Qadr is ready.")}{" "}
           </span>
           <button type="button" onClick={onApplyUpdate}>
             {uiText("Update now")}
@@ -647,7 +647,7 @@ export function PwaBanners({
           <span>
             <Download size={15} />{" "}
             {uiText(
-              "Install Fuloos for faster access and quick-add shortcuts.",
+              "Install Qadr for faster access and quick-add shortcuts.",
             )}{" "}
           </span>
           <button type="button" onClick={onInstall}>

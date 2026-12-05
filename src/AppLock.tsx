@@ -1,6 +1,6 @@
 import { translateText as uiText } from "./i18n";
 import React, { useEffect, useState } from "react";
-import { Fingerprint, Leaf, Lock, LogOut } from "lucide-react";
+import { Fingerprint, Lock, LogOut } from "lucide-react";
 import {
   MAX_PIN_ATTEMPTS,
   getFailedAttempts,
@@ -51,7 +51,7 @@ export function AppLockScreen({
     setBusy(true);
     try {
       const ok = await platformBridge.authenticateBiometric(
-        "Unlock Fuloos",
+        "Unlock Qadr",
         `Verify your identity for ${email}`,
       );
       if (ok) {
@@ -97,14 +97,14 @@ export function AppLockScreen({
       <div className="applock-card">
         <div className="applock-brand">
           <span className="brand-icon">
-            <Leaf size={22} />
+            <img src="/icons/icon.svg" alt="" width={22} height={22} />
           </span>
           <span>fuloos.</span>
         </div>
         <div className="applock-icon" aria-hidden="true">
           <Lock size={24} />
         </div>
-        <h1 id="applock-title">{uiText("Fuloos is locked")}</h1>
+        <h1 id="applock-title">{uiText("Qadr is locked")}</h1>
         <p className="muted small">
           {" "}
           {uiText("Signed in as")} <b>{email}</b>
