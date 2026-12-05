@@ -231,3 +231,20 @@
   .public-qadr-hero h1 { font-size: clamp(37px, 8.25vw, 58px); max-inline-size: 16ch; }
   .public-qadr-preview { padding: 16px; }
 }
+
+/* Goal summaries must fit inside narrow workspaces, including Arabic RTL. */
+.web-workspace .goal-dashboard-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+}
+.web-workspace .goal-mini-card {
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.web-workspace .goal-mini-foot { flex-wrap: wrap; gap: 4px 10px; }
+
+/* Keep wide compact ledgers horizontally scrollable without scrolling the page. */
+.web-workspace .tx-table-wrap {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  contain: inline-size paint;
+}
