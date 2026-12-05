@@ -1,89 +1,41 @@
-name: Check Fuloos
-
+name: Verify signed Qadr v1.0.0 APK
 on:
   push:
-  pull_request:
-
+    branches: [verify/qadr-signed-v1-47466297790]
+permissions:
+  actions: read
+  contents: read
 jobs:
-  check:
+  install:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - name: Typecheck
-        run: npx tsc -b
-      - name: Unit tests
-        run: npm test
-      - name: Build
-        run: npm run build
-      - name: Security audit (non-blocking)
-        run: npm audit --omit=dev --audit-level=high
-        continue-on-error: true
-
-  e2e:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Build demo app
-        run: npm run build
-      - name: Run Playwright demo E2E
-        run: npx playwright test
-      - name: Upload Playwright report on failure
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-report
-          path: playwright-report/
-          retention-days: 7
-
-  pb-integration:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - name: Cache PocketBase binary
-        uses: actions/cache@v6
-        with:
-          path: .pocketbase
-          key: pocketbase-${{ runner.os }}-0.40.6
-      - name: Run PocketBase integration tests
-        run: npm run test:pb
-
-  supabase-sms:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - uses: supabase/setup-cli@v1
-        with:
-          version: 2.75.0
-      - name: Verify SMS retries against disposable Supabase
+      - name: Fetch the exact signed candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          project="$RUNNER_TEMP/fuloos-sms"
-          mkdir -p "$project"
-          supabase init --workdir "$project"
-          mkdir -p "$project/supabase/migrations"
-          cp e2e/fixtures/sms-transactions.sql "$project/supabase/migrations/20260101000000_sms_fixture.sql"
-          cp supabase/migrations/20261201000000_sms_triage_and_e2e_sync.sql "$project/supabase/migrations/"
-          supabase start --workdir "$project" -x studio,logflare,vector,edge-runtime,imgproxy,realtime,storage-api,postgres-meta,supavisor
-          export FULOOS_LOCAL_ANON_KEY="$(supabase status --workdir "$project" -o json | jq -er .ANON_KEY)"
-          node --experimental-strip-types --test e2e/supabase-sms.test.ts
+          set -eu
+          gh api repos/danishali-codes/fuloos/actions/artifacts/15908953018/zip > "$RUNNER_TEMP/candidate.zip"
+          unzip -p "$RUNNER_TEMP/candidate.zip" '*qadr-android-direct-v1.0.0.apk' > "$RUNNER_TEMP/qadr.apk"
+          echo "5fa1e4fad7a61abb41ad84cefe6b963dc3f2ee3a073c8a87689440917f0d8cd9  $RUNNER_TEMP/qadr.apk" | sha256sum -c -
+      - name: Enable runner emulator acceleration
+        run: sudo chmod 666 /dev/kvm
+      - name: Install, launch, reinstall and launch the signed APK
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install "$RUNNER_TEMP/qadr.apk"
+            adb shell dumpsys package dev.danishali.qadr | grep -F 'versionCode=76 '
+            adb shell svc wifi disable
+            adb shell svc data disable
+            adb shell am start -W -n dev.danishali.qadr/dev.danishali.fuloos.MainActivity | grep -F 'Status: ok'
+            sleep 5
+            adb shell pidof dev.danishali.qadr
+            adb shell am force-stop dev.danishali.qadr
+            adb install -r "$RUNNER_TEMP/qadr.apk"
+            adb shell am start -W -n dev.danishali.qadr/dev.danishali.fuloos.MainActivity | grep -F 'Status: ok'
+            sleep 5
+            adb shell pidof dev.danishali.qadr
