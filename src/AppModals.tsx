@@ -45,7 +45,7 @@ import type {
   InboxDryRunSenderStats,
   UnparsedSmsItem,
 } from "./mobile/platformBridge";
-import { normalizeSender, type SmsAccountLink } from "./mobile/smsLinks";
+import { normalizeSender, type SmsAccountLink, type SmsLinkAction } from "./mobile/smsLinks";
 import type { LearnedTemplate } from "./sms/types";
 
 const CsvImport = lazy(() =>
@@ -126,6 +126,7 @@ export function AppModals({
   setCaptureAlertsOpen,
   smsAutoCaptureOpen,
   smsAutoCaptureAccountId,
+  smsLinkAction,
   setSmsAutoCaptureOpen,
   smsLinks,
   onSmsLinksChange,
@@ -237,6 +238,7 @@ export function AppModals({
   setCaptureAlertsOpen: (v: boolean) => void;
   smsAutoCaptureOpen: boolean;
   smsAutoCaptureAccountId?: string;
+  smsLinkAction?: SmsLinkAction;
   setSmsAutoCaptureOpen: (v: boolean) => void;
   smsLinks: SmsAccountLink[];
   onSmsLinksChange: (next: SmsAccountLink[]) => Promise<void>;
@@ -634,6 +636,7 @@ export function AppModals({
             backendKind={demo ? "supabase" : (backend?.kind ?? "supabase")}
             savedGroup={savedGroup}
             initialAccountId={smsAutoCaptureAccountId}
+            entryAction={smsLinkAction}
             onLinksChange={onSmsLinksChange}
             onImportTransactions={(rows, progress, source, onSaved) =>
               importTransactions(rows, progress, source, onSaved, [], true)

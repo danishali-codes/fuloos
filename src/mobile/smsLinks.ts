@@ -73,6 +73,10 @@ export function extractCardLast4(
  *  2. Enabled link matching sender with no card_last4 filter (catch-all account for that bank).
  *  3. null if no enabled link matches (or if every link for this sender requires a different card_last4).
  */
+export type SmsLinkAction =
+  | { kind: "add" }
+  | { kind: "edit" | "backfill"; link: SmsAccountLink };
+
 export function matchSmsToLink(
   sender: string | null | undefined,
   cardLast4: string | null | undefined,

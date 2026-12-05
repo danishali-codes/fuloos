@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseSmsV1 } from "../src/sms/parse.ts";
+import { buildLearnedTemplateFromSpans } from "../src/sms/learned.ts";
 
 test("universal extractor handles Arabic bank SMS with Arabic-Indic digits", () => {
   const sms =
@@ -96,4 +97,72 @@ test("universal extractor captures bracketed billed_amount and lowers confidence
   assert.ok(conflicting.warnings.includes("conflicting_direction_signals"));
   assert.ok(conflicting.confidence.direction <= 0.6);
   assert.ok(conflicting.confidence.overall <= 0.55);
+});
+
+test("DIB online/POS purchases separate the amount, counterparty and balance", () => {
+  const ctx = { sender: "DIB", received_at: "2026-12-05T00:00:00Z", account_currency: "AED" };
+  for (const label of ["Online", "POS"]) {
+    const parsed = parseSmsV1(`${label} Purchase of AED 12.34 from a/c no. XX0000 on 04-DEC-2026 from Sample Shop. Available balance is AED 123.45.`, ctx);
+    assert.equal(parsed.kind, "transaction");
+    assert.equal(parsed.txn_type, "purchase");
+    assert.equal(parsed.direction, "debit");
+    assert.equal(parsed.amount?.minor, 1234);
+    assert.equal(parsed.balance_after?.minor, 12345);
+    assert.match(parsed.counterparty.clean ?? "", /^sample shop$/i);
+  }
+});
+
+test("DIB ambiguous account debits are not guessed; OTPs, declines, promotions and balances stay blocked", () => {
+  const ctx = { sender: "DIB", received_at: "2026-12-05T00:00:00Z", account_currency: "AED" };
+  for (const detail of ["outgoing fund transfer", "service fee", "unidentified debit"]) {
+    const parsed = parseSmsV1(`AED 12.34 has been drawn from A/C No. XX0000 as ${detail}. Available balance is AED 123.45.`, ctx);
+    assert.equal(parsed.kind, "unknown");
+    assert.ok(parsed.warnings.includes("ambiguous_dib_debit"));
+    assert.equal(parsed.counterparty.clean, null);
+    assert.equal(parsed.amount, null);
+    assert.equal(parsed.txn_type, null);
+  }
+  const cases = [
+    ["Your verification code for POS purchase of AED 12.34 is 839227.", "otp"],
+    ["رمز التحقق 839227", "otp"],
+    ["POS Purchase of AED 12.34 declined. Available balance is AED 123.45.", "declined"],
+    ["Exclusive offer: get 10% off your next POS purchase of AED 12.34.", "promo"],
+    ["Your available balance is AED 123.45.", "balance_notice"],
+  ] as const;
+  for (const [body, kind] of cases) {
+    const parsed = parseSmsV1(body, ctx);
+    assert.equal(parsed.kind, kind);
+    assert.equal(parsed.amount, null);
+  }
+});
+
+
+test("completed DIB references are not OTPs but authorization requests still are", () => {
+  const ctx = { sender: "DIB", received_at: "2026-12-05T00:00:00Z", account_currency: "AED" };
+  const completed = "DIB Debit Card XX8271 was used for AED 12.34 at SAMPLE CAFE. Reference OTP 5555.";
+  const parsed = parseSmsV1(completed, ctx);
+  assert.equal(parsed.kind, "transaction");
+  assert.equal(parsed.amount?.minor, 1234);
+  assert.match(parsed.counterparty.clean ?? "", /sample cafe/i);
+  for (const body of [
+    "Use OTP 5555 to authorize your purchase of AED 12.34 at Sample Shop.",
+    "POS Purchase of AED 12.34. To approve, use Reference OTP 5555.",
+    "Reference OTP 5555.",
+  ]) assert.equal(parseSmsV1(body, ctx).kind, "otp");
+});
+
+test("a taught DIB debit matches a completed reference but not authorization", () => {
+  const body = "AED 12.34 has been drawn from A/C No. XX0000 as purchase at Sample Print. Available balance is AED 123.45.";
+  const span = (value: string) => ({ start: body.indexOf(value), end: body.indexOf(value) + value.length });
+  const template = buildLearnedTemplateFromSpans({
+    sender: "DIB", body, amountSpan: span("12.34"), merchantSpan: span("Sample Print"),
+    balanceSpan: span("123.45"), direction: "debit", txnType: "purchase",
+  });
+  const ctx = { sender: "DIB", received_at: "2026-12-05T00:00:00Z", account_currency: "AED", learned_templates: [template] };
+  const completed = parseSmsV1(body + " Reference OTP 5555.", ctx);
+  assert.equal(completed.parsed_by, `learned:${template.id}`);
+  assert.equal(completed.amount?.minor, 1234);
+  assert.equal(completed.balance_after?.minor, 12345);
+  assert.match(completed.counterparty.clean ?? "", /sample print/i);
+  assert.equal(parseSmsV1(body + " Use Reference OTP 5555.", ctx).kind, "otp");
 });

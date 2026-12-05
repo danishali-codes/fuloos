@@ -43,6 +43,30 @@ import { parseSmsUniversal } from "./universal.ts";
 import { parseStrictIsoDateUtc, validateParsedSmsV1 } from "./validate.ts";
 
 const COMMON_OTP_RE = new RegExp(T.COMMON_RULES[0][1], T.COMMON_RULES[0][2]);
+const DIB_AMBIGUOUS_DRAW_RE = /\b(?:has\s+been|was|is)\s+drawn\s+from\s+(?:your\s+)?(?:a\/c|account)\b/i;
+const ARABIC_OTP_RE = /(?:رمز\s+التحقق|كلمة\s+المرور\s+لمرة\s+واحدة|رمز\s+التفعيل)/;
+const ARABIC_DECLINED_RE = /(?:تم\s+رفض|مرفوضة|لم\s+تتم|فشل\s+العملية|رصيد\s+غير\s+كاف)/;
+
+/**
+ * A trailing reference on a completed DIB alert is not an authorization code.
+ * Only strip the suffix from a recognisably completed money movement. Do not
+ * rewrite ambiguous/authentication messages or phrases such as "Use reference OTP".
+ */
+export function stripCompletedSmsReference(text: string): string {
+  const match = /\s+(?:ref|reference)[.:#\s-]+OTP(?:\s+|[-#]\s*)\d{4,12}[.!]?(?=\s*(?:$|(?:available|avl\.?)\s+bal(?:ance)?\b))/i.exec(text);
+  if (!match) return text;
+  const prefix = text.slice(0, match.index).trimEnd();
+  if (!hasMoneyAndTransactionVerb(prefix) ||
+      !/(?:^\s*(?:Online|POS)\s+Purchase\s+of\b|\b(?:was\s+used\s+for|spent\s+on\b.{0,50}\bcard|has\s+been\s+(?:drawn|debited|credited)|was\s+debited|has\s+been\s+refunded)\b)/i.test(prefix) ||
+      /\b(?:use|enter|provide|confirm|activate|verify|authori[sz]e|approve)(?:\s+(?:this|the|your))?\s*$/i.test(prefix) ||
+      /\b(?:to|please)\s+(?:use|enter|provide|confirm|activate|verify|authori[sz]e|approve)\b/i.test(prefix)) return text;
+  return (prefix + text.slice(match.index + match[0].length)).trimEnd();
+}
+
+export function hasVerificationCode(text: string): boolean {
+  const norm = normalizeSmsDigits(text);
+  return COMMON_OTP_RE.test(norm) || ARABIC_OTP_RE.test(norm);
+}
 const COMMON_DECLINED_RE = new RegExp(T.COMMON_RULES[1][1], T.COMMON_RULES[1][2]);
 
 const GENERATED_BANK_RULES: Record<string, BankTemplateRule[]> = Object.fromEntries(
@@ -378,7 +402,7 @@ const MONEY_IN_NON_BAL_RE =
   /(?:[A-Z]{3}\s*\d[\d,]*(?:\.\d{1,3})?|\d[\d,]*(?:\.\d{1,3})?\s*[A-Z]{3}|[€£₹$]\s*\d[\d,]*(?:\.\d{1,3})?)/i;
 
 const TX_VERB_FOR_RESCUE_RE =
-  /(?:\b(?:debited|deducted|purchase|spent|used\s+for|charged|paid|withdrawn|withdrawal|transferred|sent|credited|deposited|received|refund|refunded|reversed|salary|payment)\b|خصم|شراء|سحب|إيداع|ايداع|استرداد|راتب)/i;
+  /(?:\b(?:debited|deducted|(?:has\s+been|was|is)\s+drawn\s+from|purchase|spent|used\s+for|charged|paid|withdrawn|withdrawal|transferred|sent|credited|deposited|received|refund|refunded|reversed|salary|payment)\b|خصم|شراء|سحب|إيداع|ايداع|استرداد|راتب)/i;
 
 /** True when a message has a money figure outside balance/limit clauses AND a debit/credit verb. */
 export function hasMoneyAndTransactionVerb(text: string): boolean {
@@ -393,19 +417,20 @@ export function hasMoneyAndTransactionVerb(text: string): boolean {
  *   3. Universal field extractor (Phase 2)
  */
 export function parseSmsV1(text: string, ctx: ParseContext): ParsedSmsV1 {
-  const rawText = String(text ?? "");
-  const norm = normalizeSmsDigits(rawText).replace(/\n/g, " ").trim();
   const bank = resolveBankFromContext(ctx);
+  const original = String(text ?? "");
+  const rawText = bank.id === "DIB" ? stripCompletedSmsReference(original) : original;
+  const norm = normalizeSmsDigits(rawText).replace(/\n/g, " ").trim();
   const receivedDate = receivedIsoDate(ctx.received_at);
 
   // Fast-path non-transaction classification before transaction templates:
   // OTP, declined, and promotional messages must never be parsed as transactions
-  // unless the user explicitly rescues the message from the skip breakdown.
+  // even when a user opens a history or Teach review.
   if (!ctx.ignore_non_tx_filters) {
-    if (COMMON_OTP_RE.test(norm)) {
+    if (hasVerificationCode(norm)) {
       return makeNonTx("otp", rawText, ctx, bank, receivedDate, "common:otp", 0.95);
     }
-    if (COMMON_DECLINED_RE.test(norm)) {
+    if (COMMON_DECLINED_RE.test(norm) || ARABIC_DECLINED_RE.test(norm)) {
       return makeNonTx("declined", rawText, ctx, bank, receivedDate, "common:declined", 0.95);
     }
     if (isPromoSms(norm)) {
@@ -429,6 +454,13 @@ export function parseSmsV1(text: string, ctx: ParseContext): ParsedSmsV1 {
         return checked.parsed;
       }
     }
+  }
+
+  // “Drawn from account” confirms a debit but not what it is for. Don't
+  // mistake the balance or an account reference for a transaction detail.
+  if (bank.id === "DIB" && DIB_AMBIGUOUS_DRAW_RE.test(norm)) {
+    return makeNonTx("unknown", rawText, ctx, bank, receivedDate,
+      "common:ambiguous_dib_debit", 0, ["ambiguous_dib_debit"]);
   }
 
   // Layer 2: Bank templates (ONLY when bank is known from link or sender, never guessed)

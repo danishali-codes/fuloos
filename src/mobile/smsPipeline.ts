@@ -51,7 +51,7 @@ import {
 import { displayPayee } from "../ledger/smsImport.ts";
 import { applyRules } from "../rules.ts";
 import { sha256Hex } from "../sms/hash.ts";
-import { parseSmsV1 } from "../sms/parse.ts";
+import { hasVerificationCode, parseSmsV1, stripCompletedSmsReference } from "../sms/parse.ts";
 import {
   mapV1ToLegacySmsType,
   type LearnedTemplate,
@@ -542,7 +542,8 @@ export function processSingleSms(
   options: ProcessSmsOptions = {},
 ): SmsDecision {
   const smsHash = computeSmsHash(raw);
-  const maskedPreview = maskForDisplay(raw.body);
+  const previewableBody = backfillReviewBody(raw.body);
+  const maskedPreview = previewableBody ? maskForDisplay(previewableBody) : "";
   const cardInBody = extractCardLast4(raw.body, null);
 
   // Fast-path: check if sender matches ANY enabled link before doing heavy work.
@@ -642,7 +643,7 @@ export function processSingleSms(
       accountCurrency: accCurrency,
       bank,
       cardLast4: finalCard,
-      maskedPreview,
+      maskedPreview: parsedV1.kind === "otp" ? "" : maskedPreview,
       duplicate: false,
       confidence: 0,
       decidedBy: "none",
@@ -1000,8 +1001,13 @@ export function processSingleSms(
   };
 }
 
-/** Remove only incidental OTP reference identifiers. Real authorization, promotion,
- * decline and balance clauses still pass through the normal parser filters. */
+/** Only completed notices may discard a machine reference. Hidden
+ * authorization bodies must never be placed in history previews or Teach. */
+export function backfillReviewBody(body: string): string {
+  const cleaned = stripCompletedSmsReference(body);
+  return hasVerificationCode(cleaned) ? "" : cleaned;
+}
+
 export function rescueSkippedSms(
   raw: RawNativeSms,
   targetLink: SmsAccountLink,
@@ -1009,9 +1015,7 @@ export function rescueSkippedSms(
   prepared = prepareEngineState(ctx),
 ): SmsDecision {
   return processSingleSms(raw, ctx, prepared, {
-    parserBody: raw.body
-      .replace(/\bref(?:erence)?[.:#\s-]+OTP[-#]\d+\b/gi, "")
-      .replace(/[.!]\s*(?:never|do not) share your (?:OTP|one[- ]time password)(?: with anyone)?[.!]?\s*$/i, "."),
+    parserBody: backfillReviewBody(raw.body) || raw.body,
     forceLink: targetLink,
   });
 }
