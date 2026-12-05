@@ -10,7 +10,7 @@
   --m-border-strong: rgba(15, 30, 22, 0.14);
   --m-text: #251C28;
   --m-text-2: #55455A;
-  --m-muted: #76887e;
+  --m-muted: #5D5261;
   --m-accent: #54245F;
   --m-accent-2: #381442;
   --m-accent-soft: rgba(84, 36, 95, 0.11);
@@ -34,7 +34,7 @@
   --m-border-strong: rgba(255, 255, 255, 0.14);
   --m-text: #F7EFF8;
   --m-text-2: #C8B8CC;
-  --m-muted: #697970;
+  --m-muted: #BFB3C2;
   --m-accent: #E3B4EF;
   --m-accent-2: #E3B4EF;
   --m-accent-soft: rgba(227, 180, 239, 0.14);
@@ -518,7 +518,7 @@ body.is-apk-mode dialog.modal .modal-actions {
   width: 100%;
   max-width: 520px;
   margin: 0 auto;
-  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px calc(96px + env(safe-area-inset-bottom, 0px));
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px calc(16px + var(--m-nav-height, 80px));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1293,6 +1293,7 @@ body.is-apk-mode dialog.modal .modal-actions {
   inset: auto 0 0;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
   background: var(--m-surface);
   border-top: 1px solid var(--m-border-strong);
   padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
@@ -1621,7 +1622,7 @@ body.is-apk-mode dialog.modal .modal-actions {
   width: 100%;
   max-width: 520px;
   margin: 0 auto;
-  padding: 14px 16px calc(96px + env(safe-area-inset-bottom, 0px));
+  padding: 14px 16px calc(16px + var(--m-nav-height, 80px));
   overflow-x: hidden;
   box-sizing: border-box;
 }

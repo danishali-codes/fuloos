@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { Ellipsis, Home, LineChart, List, Wallet } from "lucide-react";
 import { translateText as uiText } from "../i18n";
 
@@ -16,8 +17,23 @@ export function MobileBottomNav({ activeTab, pendingAlertCount, onSelectTab }: {
   pendingAlertCount: number;
   onSelectTab: (tab: MobileTabId) => void;
 }) {
+  const navRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const shell = nav?.closest<HTMLElement>(".m-app");
+    if (!nav || !shell) return;
+    const reserveSpace = () => shell.style.setProperty("--m-nav-height", `${nav.offsetHeight}px`);
+    reserveSpace();
+    const observer = new ResizeObserver(reserveSpace);
+    observer.observe(nav);
+    return () => {
+      observer.disconnect();
+      shell.style.removeProperty("--m-nav-height");
+    };
+  }, []);
+
   return (
-    <nav className="m-dock-pill" aria-label={uiText("Primary navigation")}>
+    <nav ref={navRef} className="m-dock-pill" aria-label={uiText("Primary navigation")}>
       {mobileTabs.map(({ id, label, icon: Icon }) => (
         <button key={id} type="button"
           className={activeTab === id ? "m-dock-tab is-active" : "m-dock-tab"}
