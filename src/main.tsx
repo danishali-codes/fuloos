@@ -28,6 +28,7 @@ import { TransactionsPanel } from "./TransactionTable";
 import { useDensity } from "./density";
 import { MfaRequiredError } from "./backend";
 import { Auth, type PendingMfaChallenge } from "./Auth";
+import { isPublicWebEntry, WebLanding } from "./WebLanding";
 import { type EditorModalState } from "./EditorModal";
 import { OverviewPage, type SpendingItem } from "./OverviewPage";
 import { AccountsPage } from "./AccountsPage";
@@ -171,6 +172,11 @@ function demoId() {
 }
 type Modal = EditorModalState;
 function App() {
+  const [webPortalRequested, setWebPortalRequested] = useState(() => {
+    const installed = window.matchMedia("(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)").matches
+      || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+    return !isPublicWebEntry(window.location, installed);
+  });
   const { t } = useLocale();
   const [session, setSession] = useState<Session | null>(null),
     [checking, setChecking] = useState(!!backend),
@@ -2273,6 +2279,8 @@ function App() {
 
   if (checking)
     return <div className="loading">{uiText("Opening Qadr…")}</div>;
+  if (!session && !demo && !apkMobile && !webPortalRequested && !error && !pendingMfa)
+    return <WebLanding onDemo={startDemo} />;
   if (!session && !demo)
     return apkMobile ? (
       <MobileAuth
@@ -2697,7 +2705,7 @@ function App() {
   }
 
   return (
-    <div className="shell">
+    <div className="shell web-workspace">
       <Sidebar
         page={page}
         demo={demo}
@@ -2757,6 +2765,7 @@ function App() {
             span={span}
             activeMonths={activeMonths}
             onExitDemo={() => {
+              setWebPortalRequested(true);
               setDemo(false);
               setLedger(emptyLedger);
             }}
@@ -2828,6 +2837,7 @@ function App() {
               month={month}
               busy={busy}
               estimatedCount={estimatedList.length}
+              webInboxCount={pendingCapturedAlerts(ledger.captured_alerts).length}
               onOpenConfirmAmounts={openConfirmAmounts}
               onNavigate={setPage}
               onSelectAccount={setAccountFilter}

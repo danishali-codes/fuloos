@@ -13,21 +13,26 @@ import {
 } from "lucide-react";
 import { backend, type Session } from "./client";
 import { emptyLedger, type Ledger } from "./domain";
-import { useLocale, type TranslationKey } from "./i18n";
+import { useLocale } from "./i18n";
+import { webPageLabelKey } from "./AppHeader";
 import { UserAvatar } from "./UserAvatar";
 import { resolveProfileDisplay, type UserProfile } from "./userProfile";
 
-const NAV_ITEMS = [
-  { name: "Overview", icon: LayoutDashboard },
-  { name: "Transactions", icon: ReceiptText },
-  { name: "Inbox", icon: Inbox },
-  { name: "Recurring", icon: Repeat },
-  { name: "Budgets", icon: PiggyBank },
-  { name: "Goals", icon: Target },
-  { name: "Net Worth", icon: Landmark },
-  { name: "Reports", icon: LayoutDashboard },
-  { name: "Accounts", icon: Wallet },
-  { name: "Categories", icon: Tags },
+const NAV_GROUPS = [
+  { label: "workspace.label", items: [
+    { name: "Overview", icon: LayoutDashboard },
+    { name: "Transactions", icon: ReceiptText },
+    { name: "Accounts", icon: Wallet },
+    { name: "Reports", icon: LayoutDashboard },
+    { name: "Inbox", icon: Inbox },
+  ] },
+  { label: "web.planning", items: [
+    { name: "Budgets", icon: PiggyBank },
+    { name: "Recurring", icon: Repeat },
+    { name: "Goals", icon: Target },
+    { name: "Net Worth", icon: Landmark },
+    { name: "Categories", icon: Tags },
+  ] },
 ] as const;
 
 export function Sidebar({
@@ -73,45 +78,28 @@ export function Sidebar({
         </span>
         {t("brand.name")}<span className="brand-dot">.</span>
       </a>
-      <div className="workspace-label">{t("workspace.label")}</div>
-      <nav>
-        {NAV_ITEMS.map(({ name, icon: Icon }) => (
-          <button
-            className={`nav-item ${page === name ? "active" : ""}`}
-            key={name}
-            onClick={() => onNavigate(name)}
-          >
-            <Icon size={19} />
-            {t(`nav.${name}` as TranslationKey)}
-            {name === "Inbox" && inboxCount > 0 && (
-              <span
-                style={{
-                  marginLeft: "auto",
-                  fontSize: "0.72rem",
-                  fontWeight: 700,
-                  padding: "1px 7px",
-                  borderRadius: "999px",
-                  background: "var(--accent, #059669)",
-                  color: "#fff",
-                }}
+      <nav aria-label={t("web.navigation")}>
+        {NAV_GROUPS.map(({ label, items }) => (
+          <div className="web-sidebar-group" key={label}>
+            <div className="workspace-label">{t(label)}</div>
+            {items.map(({ name, icon: Icon }) => (
+              <button
+                type="button"
+                className={`nav-item ${page === name ? "active" : ""}`}
+                aria-current={page === name ? "page" : undefined}
+                key={name}
+                onClick={() => onNavigate(name)}
               >
-                {inboxCount}
-              </span>
-            )}
-            {page === name && name !== "Inbox" && <span className="nav-dot" />}
-            {page === name && name === "Inbox" && inboxCount === 0 && (
-              <span className="nav-dot" />
-            )}
-          </button>
+                <Icon size={18} aria-hidden />
+                {t(webPageLabelKey(name))}
+                {name === "Inbox" && inboxCount > 0 && (
+                  <span className="web-nav-badge">{inboxCount}</span>
+                )}
+              </button>
+            ))}
+          </div>
         ))}
       </nav>
-      <div className="sidebar-note">
-        <span className="tiny-leaf">
-          <img src="/icons/icon.svg" alt="" width={19} height={19} />
-        </span>
-        <b>{t("sidebar.noteTitle")}</b>
-        <p>{t("sidebar.noteBody")}</p>
-      </div>
       <div className={`profile ${page === "Profile" ? "is-active" : ""}`}>
         <button
           type="button"

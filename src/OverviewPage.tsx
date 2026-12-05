@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   Globe2,
+  Inbox,
   Plus,
   Tags,
   Wallet,
@@ -24,6 +25,8 @@ import { DashboardGoals } from "./GoalsView";
 import { DashboardNetWorth } from "./NetWorthView";
 import { DashboardRecurring, type RecurringTab } from "./RecurringView";
 import { Empty, TransactionList } from "./TransactionList";
+import { DEFAULT_CURRENCY } from "./currency";
+import { accountCurrencyMap, convertTransactionToReporting } from "./multiCurrency";
 import { useLocale } from "./i18n";
 
 export interface SpendingItem {
@@ -47,6 +50,7 @@ export function OverviewPage({
   month,
   busy,
   estimatedCount = 0,
+  webInboxCount = 0,
   onOpenConfirmAmounts,
   onNavigate,
   onSelectAccount,
@@ -68,6 +72,7 @@ export function OverviewPage({
   month: string;
   busy: boolean;
   estimatedCount?: number;
+  webInboxCount?: number;
   onOpenConfirmAmounts?: (txId?: string) => void;
   onNavigate: (
     page:
@@ -75,6 +80,7 @@ export function OverviewPage({
       | "Transactions"
       | "Accounts"
       | "Reports"
+      | "Inbox"
       | "Recurring"
       | "Goals"
       | "Net Worth",
@@ -113,9 +119,41 @@ export function OverviewPage({
     [monthly],
   );
 
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const repCurr = reportingCurrency(ledger);
   const periodEstCount = summary.estimatedCount ?? 0;
+
+  // Use the same reporting conversion as the totals. Hiding amounts also
+  // removes the graph rather than exposing a relative spending history.
+  const trend = useMemo(() => {
+    if (hidden || summary.expense <= 0) return null;
+    const accounts = accountCurrencyMap(ledger.accounts);
+    const byDay = new Map<number, number>();
+    for (const tx of monthly) {
+      if (tx.type !== "expense") continue;
+      const day = Date.parse(`${tx.date.slice(0, 10)}T00:00:00Z`);
+      if (!Number.isFinite(day)) continue;
+      const from = accounts.get(tx.account_id);
+      const { amount } = convertTransactionToReporting(tx, from ?? DEFAULT_CURRENCY, repCurr);
+      byDay.set(day, (byDay.get(day) ?? 0) + amount);
+    }
+    const sorted = [...byDay.entries()].sort(([a], [b]) => a - b);
+    if (sorted.length < 2) return null;
+    const first = sorted[0][0];
+    const span = sorted[sorted.length - 1][0] - first;
+    let running = 0;
+    const dayLabel = new Intl.DateTimeFormat(locale === "en" ? "en-AE" : "ar-AE", { day: "numeric", month: "short", timeZone: "UTC" });
+    return {
+      line: sorted.map(([date, amount]) => {
+        running += amount;
+        const x = 4 + ((date - first) / span) * 532;
+        const y = 90 - Math.min(1, Math.max(0, running / summary.expense)) * 77;
+        return `${x.toFixed(2)},${y.toFixed(2)}`;
+      }).join(" "),
+      first: dayLabel.format(first),
+      last: dayLabel.format(sorted[sorted.length - 1][0]),
+    };
+  }, [hidden, ledger.accounts, monthly, repCurr, summary, locale]);
 
   return (
     <>
@@ -148,6 +186,39 @@ export function OverviewPage({
           </button>
         </div>
       )}
+      <div className="web-home-first">
+        <section className="web-spending-card" aria-labelledby="web-spending-title">
+          <div>
+            <h2 id="web-spending-title">{t("web.totalSpent")}</h2>
+            <strong className="web-spent-amount"><bdi>{concealed(summary.expense, repCurr)}</bdi></strong>
+            <p>{rangeLabel}</p>
+          </div>
+          {trend && (
+            <figure className="web-trend">
+              <svg viewBox="0 0 540 95" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M0 15H540 M0 51H540 M0 90H540" />
+                <polyline points={trend.line} />
+              </svg>
+              <figcaption>
+                <span>{trend.first}</span>
+                <span>{t("web.spendingTrend")}</span>
+                <span>{trend.last}</span>
+              </figcaption>
+            </figure>
+          )}
+        </section>
+        <section className="web-review-card" aria-labelledby="web-review-title">
+          <div className="web-review-heading">
+            <Inbox size={19} aria-hidden />
+            <h2 id="web-review-title">{t("web.reviewQueue")}</h2>
+          </div>
+          <p>{webInboxCount > 0 ? t("web.reviewBody") : t("web.noReview")}</p>
+          <button type="button" className="secondary" onClick={() => onNavigate("Inbox")}>
+            {webInboxCount > 0 ? t("web.reviewCount", { count: webInboxCount }) : t("nav.Inbox")}
+            <ArrowRight size={15} aria-hidden className="rtl-flip" />
+          </button>
+        </section>
+      </div>
       <section className="stats">
         <article className="stat net">
           <div className="stat-label">
@@ -167,7 +238,6 @@ export function OverviewPage({
             {t("overview.acrossAccounts", { count: ledger.accounts.length })}{" "}
             <span>{t("overview.includingCredit")}</span>
           </small>
-          <div className="stat-decoration" />
         </article>
         <article className="stat">
           <div className="stat-label">
@@ -206,6 +276,74 @@ export function OverviewPage({
           </small>
         </article>
       </section>
+      <div className="overview-bottom">
+        <section className="panel recent">
+          <div className="panel-heading">
+            <div>
+              <h2>{t("overview.recentActivity")}</h2>
+              <p>{t("overview.recentSubtitle")}</p>
+            </div>
+            <button
+              className="text-button"
+              onClick={() => onNavigate("Transactions")}
+            >
+              {t("overview.viewAll")}{" "}
+              <ArrowRight size={15} className="rtl-flip" />
+            </button>
+          </div>
+          <TransactionList
+            items={recentItems}
+            ledger={ledger}
+            concealed={concealed}
+            onEdit={(t) => onOpenModal({ kind: "transaction", item: t })}
+          />
+        </section>
+        <section className="panel spending">
+          <div className="panel-heading">
+            <div>
+              <button
+                className="text-button"
+                onClick={() => onNavigate("Reports")}
+              >
+                <h2>{t("overview.whereItWent")}</h2>
+                <ArrowRight size={16} className="rtl-flip" />
+              </button>
+              <p>{t("overview.spendingByCategory")}</p>
+            </div>
+            <Tags size={18} className="muted" />
+          </div>
+          {summary.expense > 0 ? (
+            <>
+              <div className="donut" style={{ background: donutGradient }}>
+                <div>
+                  <small>{t("overview.totalSpent")}</small>
+                  <b>{concealed(summary.expense)}</b>
+                </div>
+              </div>
+              <div className="category-legend">
+                {spending.map((c) => (
+                  <div key={c.id}>
+                    <span
+                      className="color-dot"
+                      style={{ background: c.color }}
+                    />
+                    <span>{c.name}</span>
+                    <b>{concealed(c.total)}</b>
+                    <small>
+                      {Math.round((c.total / summary.expense) * 100)}%
+                    </small>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <Empty
+              title={t("overview.noSpendingTitle")}
+              text={t("overview.noSpendingText")}
+            />
+          )}
+        </section>
+      </div>
       <section className="section">
         <div className="section-title">
           <h2>
@@ -263,74 +401,6 @@ export function OverviewPage({
           </button>
         </div>
       </section>
-      <div className="overview-bottom">
-        <section className="panel spending">
-          <div className="panel-heading">
-            <div>
-              <button
-                className="text-button"
-                onClick={() => onNavigate("Reports")}
-              >
-                <h2>{t("overview.whereItWent")}</h2>
-                <ArrowRight size={16} className="rtl-flip" />
-              </button>
-              <p>{t("overview.spendingByCategory")}</p>
-            </div>
-            <Tags size={18} className="muted" />
-          </div>
-          {summary.expense > 0 ? (
-            <>
-              <div className="donut" style={{ background: donutGradient }}>
-                <div>
-                  <small>{t("overview.totalSpent")}</small>
-                  <b>{concealed(summary.expense)}</b>
-                </div>
-              </div>
-              <div className="category-legend">
-                {spending.map((c) => (
-                  <div key={c.id}>
-                    <span
-                      className="color-dot"
-                      style={{ background: c.color }}
-                    />
-                    <span>{c.name}</span>
-                    <b>{concealed(c.total)}</b>
-                    <small>
-                      {Math.round((c.total / summary.expense) * 100)}%
-                    </small>
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : (
-            <Empty
-              title={t("overview.noSpendingTitle")}
-              text={t("overview.noSpendingText")}
-            />
-          )}
-        </section>
-        <section className="panel recent">
-          <div className="panel-heading">
-            <div>
-              <h2>{t("overview.recentActivity")}</h2>
-              <p>{t("overview.recentSubtitle")}</p>
-            </div>
-            <button
-              className="text-button"
-              onClick={() => onNavigate("Transactions")}
-            >
-              {t("overview.viewAll")}{" "}
-              <ArrowRight size={15} className="rtl-flip" />
-            </button>
-          </div>
-          <TransactionList
-            items={recentItems}
-            ledger={ledger}
-            concealed={concealed}
-            onEdit={(t) => onOpenModal({ kind: "transaction", item: t })}
-          />
-        </section>
-      </div>
       <DashboardRecurring
         ledger={ledger}
         month={month}
